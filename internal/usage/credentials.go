@@ -195,7 +195,17 @@ func DescribeProviderCredentials(name string) (CredentialStatus, bool) {
 					Note:   "no credential probe registered",
 				}, true
 			}
-			return entry.DescribeCredential(), true
+			status := entry.DescribeCredential()
+			for _, p := range TokenProviders() {
+				if p.Name == resolved {
+					if status.Note != "" {
+						status.Note += "; "
+					}
+					status.Note += "precedence: oct config → environment → provider file/CLI"
+					break
+				}
+			}
+			return status, true
 		}
 		return CredentialStatus{}, false
 	}

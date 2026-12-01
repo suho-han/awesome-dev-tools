@@ -150,8 +150,8 @@ func TestDescribeMinimaxCredential(t *testing.T) {
 	if status.Status != CredentialStatusMissing {
 		t.Fatalf("status = %q, want missing", status.Status)
 	}
-	if len(status.Sources) != 2 {
-		t.Fatalf("sources = %d, want 2 before REGION is set", len(status.Sources))
+	if len(status.Sources) != 3 {
+		t.Fatalf("sources = %d, want 3 before REGION is set", len(status.Sources))
 	}
 
 	t.Setenv("MINIMAX_API_KEY", "key")
@@ -160,8 +160,8 @@ func TestDescribeMinimaxCredential(t *testing.T) {
 	if status.Status != CredentialStatusOK {
 		t.Fatalf("status = %q, want ok", status.Status)
 	}
-	if len(status.Sources) != 3 {
-		t.Fatalf("sources = %d, want 3 with REGION set", len(status.Sources))
+	if len(status.Sources) != 4 {
+		t.Fatalf("sources = %d, want 4 with REGION set", len(status.Sources))
 	}
 }
 
