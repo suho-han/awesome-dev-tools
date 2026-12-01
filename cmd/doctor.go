@@ -235,6 +235,7 @@ func collectCredentialDoctorReport(names []string) credentialDoctorReport {
 func printCredentialDoctorReport(w io.Writer, report credentialDoctorReport, verbose bool) {
 	fmt.Fprintf(w, "credentials doctor: ok=%d missing=%d info=%d\n",
 		report.Summary.OK, report.Summary.Missing, report.Summary.Info)
+	fmt.Fprintln(w, "Token precedence: oct config → environment → provider file/CLI (Copilot: github_api_token → GITHUB_API_TOKEN → GITHUB_TOKEN → gh auth token). Explicit account homes use their own credentials.")
 	for _, entry := range report.Providers {
 		line := fmt.Sprintf("- %-12s %-7s", entry.Provider, entry.Status)
 		if entry.Resolved != "" {

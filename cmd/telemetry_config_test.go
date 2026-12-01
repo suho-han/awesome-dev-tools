@@ -11,6 +11,7 @@ import (
 )
 
 func TestTelemetryConfigOptOutPersistsAcrossResetAndPartialUpdate(t *testing.T) {
+	withFakeConfigScheduler(t, &fakeConfigScheduler{})
 	cfgPath := writeTempConfig(t)
 	viperResetForTest(t)
 	var stdout, stderr bytes.Buffer
