@@ -251,6 +251,7 @@ func describeCommandCodeCredential() CredentialStatus {
 		authPath = filepath.Join(home, commandCodeAuthFileName())
 	}
 	status := credentialStatus([]CredentialSource{
+		providerConfigSource("commandcode"),
 		{
 			Kind:     CredentialKindEnv,
 			Location: "COMMAND_CODE_API_KEY",
@@ -270,6 +271,10 @@ func describeCommandCodeCredential() CredentialStatus {
 }
 
 func resolveCommandCodeAPIKey() (string, string) {
+	if key := providerConfigKey("commandcode"); key != "" {
+		return key, "config:commandcode"
+	}
+
 	if key := strings.TrimSpace(os.Getenv("COMMAND_CODE_API_KEY")); key != "" {
 		return key, "env:COMMAND_CODE_API_KEY"
 	}

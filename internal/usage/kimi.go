@@ -66,7 +66,7 @@ type kimiWindow struct {
 }
 
 // resolveKimiToken finds the Kimi Code bearer token.
-// Priority: KIMI_CODE_API_KEY env -> credentials/kimi-code.json, then the
+// Priority: oct config -> KIMI_CODE_API_KEY env -> credentials/kimi-code.json, then the
 // newest credentials/kimi-code-env-<id>.json OAuth env-file under
 // KIMI_CODE_HOME, defaulting to ~/.kimi-code (the Kimi Code CLI's OAuth
 // credential; oct reads it, never refreshes it — the CLI's access tokens are
@@ -74,6 +74,10 @@ type kimiWindow struct {
 // The third return reports whether the chosen token's expires_at has passed,
 // so the fetch can short-circuit instead of spending a doomed API call.
 func resolveKimiToken() (token, source string, expired bool) {
+	if key := providerConfigKey("kimi"); key != "" {
+		return key, "config:kimi", false
+	}
+
 	if key := os.Getenv("KIMI_CODE_API_KEY"); key != "" {
 		return key, "env:KIMI_CODE_API_KEY", false
 	}
@@ -130,7 +134,7 @@ func kimiTokenFromCredentials(credDir string) (token, source string, expired boo
 }
 
 // describeKimiCredential probes the Kimi token chain in fetch priority order:
-// KIMI_CODE_API_KEY -> credentials/kimi-code.json -> the newest rotated
+// oct config -> KIMI_CODE_API_KEY -> credentials/kimi-code.json -> the newest rotated
 // kimi-code-env-*.json, annotating expired OAuth tokens.
 func describeKimiCredential() CredentialStatus {
 	return describeKimiCredentialForHome("")
@@ -142,6 +146,7 @@ func describeKimiCredentialForHome(home string) CredentialStatus {
 	resolved := strings.TrimSpace(home)
 	sources := make([]CredentialSource, 0, 3)
 	if resolved == "" {
+		sources = append(sources, providerConfigSource("kimi"))
 		sources = append(sources, CredentialSource{
 			Kind:     CredentialKindEnv,
 			Location: "KIMI_CODE_API_KEY",
