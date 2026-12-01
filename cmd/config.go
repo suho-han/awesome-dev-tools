@@ -44,8 +44,14 @@ type toolItem struct {
 	accountActionKind  string // "reconnect" | "disconnect"
 	// collapsible "Manage existing accounts" group row; Enter expands into
 	// the account rows below it.
-	isManageAccountsRow bool
-	manageCount         int
+	isManageAccountsRow   bool
+	manageCount           int
+	isCredentialsGroup    bool
+	isCredentialRow       bool
+	isCredentialActionRow bool
+	credential            usage.TokenCredentialSummary
+	credentialStandalone  bool
+	credentialActionKind  string
 }
 
 // pendingAccountAction is the account picker action a row requested; the
@@ -61,7 +67,8 @@ type pendingAccountAction struct {
 // collection, toggle-all, or checkbox rendering.
 func isControlItem(it toolItem) bool {
 	return it.isToggleControl || it.isConfirmControl || it.isAddAccountControl ||
-		it.isAccountRow || it.isAccountActionRow || it.isManageAccountsRow
+		it.isAccountRow || it.isAccountActionRow || it.isManageAccountsRow ||
+		it.isCredentialsGroup || it.isCredentialRow || it.isCredentialActionRow
 }
 
 // accountActionItem builds one expanded-account action row.
@@ -81,7 +88,13 @@ type configModel struct {
 	// accountAction is set when the user pressed Enter on an account picker
 	// row ("Add codex account…", reconnect, disconnect); the caller runs it
 	// after the picker quits instead of saving the tool selection.
-	accountAction *pendingAccountAction
+	accountAction       *pendingAccountAction
+	lastCredentialTest  *usage.CredentialTestResult
+	credentialAction    *pendingCredentialAction
+	credentialResult    *credentialActionResult
+	credentialsExpanded bool
+	credentialExpanded  map[string]bool
+	credentialTest      map[string]usage.CredentialTestResult // Session-only, redacted probe results.
 	// manageExpanded tracks whether the "Manage existing accounts" group is
 	// open; accountExpanded remembers per-account expansion across the
 	// rebuilds that syncAccountsSection performs.
@@ -92,6 +105,7 @@ type configModel struct {
 	// loses its top. The model therefore renders a sliding window of items
 	// sized from tea.WindowSizeMsg. viewHeight == 0 (no size known yet, e.g.
 	// unit tests) renders everything.
+	viewWidth   int
 	viewHeight  int
 	offset      int // first visible item index
 	visibleRows int // visible item count (one line per item)
@@ -120,6 +134,9 @@ func (m *configModel) applyWindowSize(height int) {
 	}
 	m.viewHeight = height
 	m.visibleRows = layoutForHeight(height)
+	if m.lastCredentialTest != nil && m.visibleRows > 1 {
+		m.visibleRows--
+	}
 	m.clampOffset()
 }
 
@@ -210,6 +227,8 @@ func newConfigModel(enabledTools []string, agentOrder []string) configModel {
 		break
 	}
 
+	items = append(items, toolItem{isCredentialsGroup: true})
+
 	items = append(items, toolItem{
 		tool: update.Tool{
 			Name:       "Choose all / Choose none",
@@ -232,7 +251,9 @@ func newConfigModel(enabledTools []string, agentOrder []string) configModel {
 		cursor:           false,
 		isConfirmControl: true,
 	})
-	return configModel{items: items, accountExpanded: map[string]bool{}}
+	m := configModel{items: items, accountExpanded: map[string]bool{}, credentialExpanded: map[string]bool{}}
+	m.syncCredentialsSection("")
+	return m
 }
 
 func (m configModel) Init() tea.Cmd { return nil }
@@ -240,11 +261,41 @@ func (m configModel) Init() tea.Cmd { return nil }
 func (m configModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.viewWidth = msg.Width
 		m.applyWindowSize(msg.Height)
 	case tea.KeyMsg:
+		if m.credentialResult != nil {
+			switch msg.String() {
+			case "ctrl+c", "ctrl+q":
+				m.cancelled, m.done = true, true
+				return m, tea.Quit
+			case "enter", " ", "esc", "q":
+				provider := m.credentialResult.action.provider
+				m.credentialResult = nil
+				m.credentialExpanded[provider] = true
+				m.syncCredentialsSection(provider)
+			}
+			return m, nil
+		}
 		if msg.Type == tea.KeyEnter {
 			i := m.index()
 			if i >= 0 {
+				it := m.items[i]
+				if it.isCredentialsGroup {
+					m.credentialsExpanded = !m.credentialsExpanded
+					m.syncCredentialsSection("")
+					return m, nil
+				}
+				if it.isCredentialRow {
+					m.credentialExpanded[it.credential.Provider] = !m.credentialExpanded[it.credential.Provider]
+					m.syncCredentialsSection(it.credential.Provider)
+					return m, nil
+				}
+				if it.isCredentialActionRow {
+					m.credentialAction = &pendingCredentialAction{provider: it.credential.Provider, kind: it.credentialActionKind}
+					m.done = true
+					return m, tea.Quit
+				}
 				if m.items[i].isConfirmControl {
 					m.done = true
 					return m, tea.Quit
@@ -294,6 +345,7 @@ func (m configModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					m.items[i].check = !m.items[i].check
 				}
+				m.syncCredentialsSection("")
 			}
 			return m, nil
 		}
@@ -335,6 +387,7 @@ func (m *configModel) move(delta int) {
 // exist only while that account row is expanded. The cursor follows its row
 // through the rebuild and lands on the manage row when its row disappeared.
 func (m *configModel) syncAccountsSection() {
+	defer m.clampOffset()
 	cursor := m.index()
 	var restore string
 	if cursor >= 0 {
@@ -416,6 +469,9 @@ func (m configModel) index() int {
 }
 
 func (m configModel) View() string {
+	if m.credentialResult != nil {
+		return m.credentialResultView()
+	}
 	from, to := m.visibleItems()
 
 	// Assemble the view as ranked lines: when the terminal is too small for
@@ -437,6 +493,9 @@ func (m configModel) View() string {
 	}
 	if more := len(m.items) - to; more > 0 {
 		lines = append(lines, viewLine{text: fmt.Sprintf("  ↓ %d more", more), rank: 2})
+	}
+	if status := m.lastCredentialTestLine(); status != "" {
+		lines = append(lines, viewLine{text: status})
 	}
 	lines = append(lines,
 		viewLine{text: "", rank: 3},
@@ -504,6 +563,9 @@ func (m configModel) renderItemLines(it toolItem) []string {
 		name = it.tool.ColorizeWithBackgroundBlackText(nameText)
 	}
 
+	if label, ok := m.credentialLabel(it); ok {
+		return []string{fmt.Sprintf("%s%s", cursor, label)}
+	}
 	if it.isAddAccountControl {
 		// An action, not a checkbox: render with the ➕ icon instead of a
 		// toggle mark so it doesn't read as a selectable tool. The indent is
@@ -570,8 +632,19 @@ func writeConfig() error {
 // so the temp file is created owner-only instead of relying on a post-write
 // chmod, and the rename keeps a crash from leaving a truncated config.yaml.
 func writeViperConfigAtomic(configPath string) error {
+	return writeViperConfigAtomicFrom(configPath, viper.GetViper())
+}
+
+func writeViperConfigAtomicFrom(configPath string, settings *viper.Viper) error {
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
 		return err
+	}
+	// Tighten oct's own directory without changing an arbitrary parent chosen
+	// via --config (for example /tmp or an existing shared directory).
+	if filepath.Base(filepath.Dir(configPath)) == ".oct" {
+		if err := os.Chmod(filepath.Dir(configPath), 0o700); err != nil {
+			return err
+		}
 	}
 	// Viper picks the config format from the file extension, so the temp
 	// file must carry the same extension as the target.
@@ -588,7 +661,7 @@ func writeViperConfigAtomic(configPath string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := viper.WriteConfigAs(tmpName); err != nil {
+	if err := settings.WriteConfigAs(tmpName); err != nil {
 		return err
 	}
 	if err := os.Chmod(tmpName, 0o600); err != nil {
@@ -613,18 +686,57 @@ func splitConfigEntries(values []string) []string {
 	return parts
 }
 
-func runInteractiveConfig() ([]string, []string, bool, *pendingAccountAction, error) {
+func runInteractiveConfig(ctx context.Context, out io.Writer) ([]string, []string, bool, *pendingAccountAction, error) {
 	enabledTools := viper.GetStringSlice("enabled_tools")
 	agentOrder := viper.GetStringSlice("agent_order")
 	model := newConfigModel(enabledTools, agentOrder)
+	return runConfigPicker(ctx, out, model, runConfigProgram)
+}
+
+var runConfigProgram = func(model configModel) (configModel, error) {
 	p := tea.NewProgram(model, tea.WithAltScreen())
 	finalModel, err := p.Run()
 	if err != nil {
-		return nil, nil, false, nil, err
+		return model, err
 	}
 	m, ok := finalModel.(configModel)
 	if !ok {
-		return nil, nil, false, nil, fmt.Errorf("unexpected model type")
+		return model, fmt.Errorf("unexpected model type")
+	}
+	return m, nil
+}
+
+func runConfigPicker(ctx context.Context, out io.Writer, model configModel, run func(configModel) (configModel, error)) ([]string, []string, bool, *pendingAccountAction, error) {
+	var m configModel
+	for {
+		var err error
+		m, err = run(model)
+		if err != nil {
+			return nil, nil, false, nil, err
+		}
+		if m.cancelled || m.credentialAction == nil {
+			break
+		}
+		action := *m.credentialAction
+		result, err := runPickerCredentialAction(ctx, out, action)
+		if err != nil {
+			return nil, nil, false, nil, err
+		}
+		if action.kind == "test" {
+			if m.credentialTest == nil {
+				m.credentialTest = make(map[string]usage.CredentialTestResult)
+			}
+			m.credentialTest[action.provider] = result
+			m.lastCredentialTest = &result
+		} else {
+			delete(m.credentialTest, action.provider)
+		}
+		m.credentialResult = newCredentialActionResult(action, result)
+		m.applyWindowSize(m.viewHeight)
+		m.done = false
+		m.credentialAction = nil
+		m.syncCredentialsSection(action.provider)
+		model = m
 	}
 	if m.cancelled {
 		return nil, nil, true, nil, nil
@@ -761,49 +873,12 @@ func setupTokens(tools []string) error {
 		case "cursor-agent":
 			fmt.Println("✓ Cursor CLI: Official CLI install, with local workspace storage fallback for usage")
 		case "copilot":
-			isUpdate := false
-			existingToken := viper.GetString("github_api_token")
-			if existingToken != "" {
-				confirmed, err := promptYesNo("GitHub API Token is already registered. Do you want to update it?", false)
-				if err != nil {
-					return err
-				}
-				if !confirmed {
-					fmt.Println("✓ GitHub Copilot: Using existing token")
-					continue
-				}
-				isUpdate = true
-			}
-
-			promptStr := "Enter GitHub API Token\n[Doc] : https://github.com/settings/tokens\n> "
-			if isUpdate {
-				promptStr = "Enter new GitHub API Token (leave empty to skip)\n> "
-			}
-			token, err := promptSecret(promptStr)
-			if err != nil {
-				return err
-			}
-			if token != "" {
-				viper.Set("github_api_token", token)
-				user, err := promptToken("Enter GitHub Username: ")
-				if err != nil {
-					return err
-				}
-				if user != "" {
-					viper.Set("github_user", user)
-				}
-				if err := writeConfig(); err != nil {
-					return fmt.Errorf("saving config: %w", err)
-				}
-				fmt.Println("✓ GitHub Copilot: Token saved")
-			} else {
-				if existingToken != "" {
-					fmt.Println("✓ GitHub Copilot: Kept existing token")
-				} else {
-					fmt.Println("⚠ GitHub Copilot: No token provided (usage reporting may fail)")
-				}
-			}
+			fmt.Println("✓ GitHub Copilot: GitHub quota and billing API")
 		}
+	}
+
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		setupProviderCredentials(tools)
 	}
 
 	if needsClaudeAuth || needsGeminiAuth {
@@ -920,7 +995,7 @@ var configCmd = &cobra.Command{
 	GroupID: "manage",
 	Short:   "⚙️ Manage configuration (interactive selection if no sub-command)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		newEnabledTools, newOrder, cancelled, action, err := runInteractiveConfig()
+		newEnabledTools, newOrder, cancelled, action, err := runInteractiveConfig(cmd.Context(), cmd.OutOrStdout())
 		if err != nil {
 			return fmt.Errorf("configuration prompt failed: %w", err)
 		}
