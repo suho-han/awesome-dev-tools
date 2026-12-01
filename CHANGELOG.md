@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file. See [standa
 
 ### Features
 
+* **config:** manage masked API keys beneath their tool rows, with an alphabetical trailing group for standalone providers and expandable set/test/remove actions. Preserve tool selection and expanded sections across actions; keep per-provider test markers and a persistent, redacted, width-truncated last-test line above picker help. Key changes clear the row verdict; the last-test line remains until a newer test. Credential rows never enter tool selection or ordering.
+
+* **config:** register, replace, remove, list masked API keys and test token providers via `config credential` (`credentials` alias), with optional interactive setup, atomic private config storage, and config → environment → provider-file/CLI precedence.
+
 * **menubar:** show the affected models and usage windows on Codex and Claude reset-credit hover, with expiry and time remaining on a separate line.
 * **menubar:** open Terminal for the affected Codex or Claude account when its authentication warning is clicked.
 * **menubar:** open Antigravity's interactive logout/sign-in flow from its **WARN** badge and recheck quota after reconnection without waiting for the auth backoff.

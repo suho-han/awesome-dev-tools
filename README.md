@@ -96,7 +96,11 @@ oct usage --json     # 스크립트/파이프용
 
 | 단계 | 명령어 | 하는 일 |
 | --- | --- | --- |
-| ⚙️ 설정 | `oct config` | 도구·프로바이더 선택, 사용량 표시 모드 등 일반 설정 (인터랙티브; 알림 설정은 다루지 않음) |
+| ⚙️ 설정 | `oct config` | 도구·프로바이더 선택, API 키 등록·교체 및 선택적 연결 테스트 (인터랙티브) |
+| 🔑 자격증명 | `oct config credential list [--json]` | 지원 프로바이더의 상태·소스·마스킹된 키·환경 변수 확인 (`credentials` 별칭 지원) |
+| 🔑 자격증명 | `oct config credential set <provider> [--stdin]` | 키 등록·교체 (TTY에서는 숨김 입력; `--key`는 셸 히스토리 경고) |
+| 🔑 자격증명 | `oct config credential remove <provider>` | oct에 저장한 해당 키만 삭제 |
+| 🔑 자격증명 | `oct config credential test <provider> [--json]` | 15초 제한으로 실제 usage API 테스트; history 저장 없음 |
 | 🔄 업데이트 | `oct agent-update` | 설치된 AI CLI 전부 업데이트 (`--dry-run --explain` 사전 점검) |
 | 📊 감시 | `oct usage` | 전 프로바이더 쿼터 1회 조회 (`--json`, `--compact`, `--format waybar/polybar/swiftbar`, `--notify`, ETA 예측 `--no-trend`로 끔) |
 | 📊 감시 | `oct statusline` | waybar/polybar/SwiftBar/xbar/zsh 설정 스니펫 출력(`config`)·플러그인 설치(`install`) |
@@ -110,6 +114,8 @@ oct usage --json     # 스크립트/파이프용
 | 🧪 개발 | `oct release-doctor` | 릴리스 전 점검 한 번에 보기 |
 
 `oct --help`는 사용 빈도 기준으로 그룹핑해 보여줍니다 (Core / Configuration & Scheduling / Update & Maintenance).
+
+API 키 등록은 `commandcode`, `kimi`, `zai`, `deepseek`, `openrouter`, `minimax`, `grok`, `copilot`을 지원합니다. 기존 `~/.oct/config.yaml`에 `provider_api_keys.<provider>`로 저장하며 Copilot은 기존 `github_api_token`을 유지합니다. 우선순위는 **oct config → 환경 변수 → 프로바이더 파일/CLI**입니다. 파일·임시 파일은 0600, 디렉터리는 0700으로 저장합니다. 별도 계정 home은 해당 계정의 자격증명만 사용합니다. 목록은 긴 키의 마지막 4자만 표시하고 8자 이하는 `****`로 표시합니다. 키를 삭제하면 환경 변수·프로바이더 파일의 값이 다시 사용될 수 있습니다. 일반 `config list --json`/`config update --payload`에는 secret 필드를 추가하지 않습니다.
 
 ## 🔄 전부 업데이트 — `oct agent-update`
 
@@ -237,6 +243,35 @@ oct session-refresh --dry-run                                       # 토큰 소
 - **Grok (xAI SuperGrok)** — `grok login` 자격증명 또는 `GROK_OAUTH_TOKEN` — (experimental)
 
 `(experimental)`는 실구독 API 응답에 대한 라이브 검증이 아직 안 된 통합이라는 뜻입니다 (라이브 검증 완료: Codex, Claude, Command Code, OpenCode, Antigravity, OpenRouter).
+
+## 🔑 대화형 API 키 관리 — `oct config`
+
+Command Code·Copilot·Kimi·MiniMax 도구가 체크되어 활성화된 경우에만 바로 아래에 **🔑 API key** 행이 표시됩니다. 도구 행이 없는 프로바이더(deepseek, grok, openrouter, zai)는 도구 목록 뒤의 **API keys (N registered)…**에 ABC순으로 모이며, 등록 개수는 이 그룹에 속한 키만 셉니다. 도구 순서는 유지됩니다. 키 행에서 Enter를 누르면 관리 액션이 나타납니다.
+
+```text
+  [x] Command Code
+    ▸ 🔑 ✓ API key ****dCGY source=config:commandcode · test ok 120ms
+  …
+  [x] MiniMax
+    ▸ 🔑 — API key not registered
+  ▾ API keys (1 registered)…
+    ▾ 🔑 ✓ deepseek API key ****1234 source=config:deepseek
+        Set / replace key…
+        Test connection
+        Remove key
+    ▸ 🔑 — grok API key not registered
+    ▸ 🔑 — openrouter API key not registered
+    ▸ 🔑 — zai API key not registered
+  [ ] Choose all
+  [ ] Confirm
+Last test — commandcode: ok 120ms
+
+[Use ↑/↓ to move]
+```
+
+**Set / replace key…**는 화면 밖에서 키를 숨김 입력받습니다. **Test connection** 결과는 프로바이더 행의 `✓ · test ok 134ms` 또는 `✗ · test failed: 메시지`와 도움말 위 **Last test — …** 한 줄에 표시됩니다. 화면 밖에는 테스트 결과를 출력하지 않습니다. 실패 메시지는 비밀 값을 제거하며, 행 메시지는 최대 40자, Last test는 터미널 너비에 맞춰 줄임 처리합니다. Last test는 현재 세션에서 다음 테스트가 대체할 때까지 유지됩니다. 키 등록·교체·삭제는 해당 행의 테스트 표시만 초기화합니다. **Remove key**는 oct 설정에 저장된 키가 있을 때만 표시됩니다. 각 작업은 결과 화면을 표시하고 Enter를 누르면 설정으로 돌아옵니다. 작업 후 같은 프로바이더 행으로 돌아오며 도구 선택과 펼친 상태를 유지합니다. 키 관리 행은 도구 선택·전체 선택·정렬·`enabled_tools` 저장에 포함되지 않습니다. **Confirm**으로 도구 선택을 저장하고, 취소하면 선택은 저장하지 않습니다(이미 완료한 키 변경은 유지).
+
+표시되는 키는 마스킹되며 그룹 등록 개수는 config·환경 변수·파일을 빠르게 조회한 결과입니다. Copilot의 `gh auth token` 인증은 연결 테스트나 `credential list`에서 확인합니다. stdin이 터미널이 아니면 기존 순차 키 입력·테스트 프롬프트를 사용합니다.
 
 ## 👥 멀티 계정 (codex, kimi, qwen, grok)
 

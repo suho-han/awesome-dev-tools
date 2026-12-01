@@ -2,6 +2,51 @@
 
 This page covers core commands and operational configuration for `one-click-ai-tools`.
 
+## Provider API credentials
+
+| Command | Behavior |
+| --- | --- |
+| `oct config` | Expand the **🔑 API key** child beneath a tool, or a provider in the trailing **API keys (N registered)…** group, to set/replace, test or remove its config key. |
+| `oct config credential list [--json]` | Show provider, status, resolved source, masked key and environment variables. Alias: `credentials`. |
+| `oct config credential set <provider> [--key <value> \| --stdin]` | Save a key; with no flags on a TTY, prompt without echo. `--key` warns about shell history. Empty input is rejected. |
+| `oct config credential remove <provider>` | Delete only that provider's oct config key; report when absent. |
+| `oct config credential test <provider> [--json]` | Call the real usage fetch with a 15-second timeout; report ok/fail, latency_ms, source and message without recording usage history. Failed tests exit 1; unavailable probes report unsupported. |
+
+Commandcode, copilot, kimi and minimax show an API key child directly beneath their tool only while its checkbox is enabled (MiniMax's binary is `mmx`). Providers without tool rows—deepseek, grok, openrouter and zai—appear alphabetically in the trailing group. Its registered count includes only those standalone providers. Credential lists use alphabetical provider names; tool rows keep their existing order.
+
+Interactive picker example (other tool rows omitted):
+
+```text
+  [x] Command Code
+    ▸ 🔑 ✓ API key ****dCGY source=config:commandcode · test ok 120ms
+  …
+  [x] MiniMax
+    ▸ 🔑 — API key not registered
+  ▾ API keys (1 registered)…
+    ▾ 🔑 ✓ deepseek API key ****1234 source=config:deepseek
+        Set / replace key…
+        Test connection
+        Remove key
+    ▸ 🔑 — grok API key not registered
+    ▸ 🔑 — openrouter API key not registered
+    ▸ 🔑 — zai API key not registered
+  [ ] Choose all
+  [ ] Confirm
+Last test — commandcode: ok 120ms
+
+[Use ↑/↓ to move]
+```
+
+Enter expands the group and key rows. Set uses a hidden prompt after the alternate screen closes. Test results appear inside the picker: the provider row retains `✓ · test ok 134ms` or `✗ · test failed: <message>` (redacted, one line, at most 40 characters), and **Last test — provider: ok 134ms / fail — message** sits above the help lines. The last-test line is redacted and truncated to terminal width without wrapping; tests print no result outside the picker. Actions show a dedicated result screen and return to config on Enter. Each action returns to the same provider, preserving tool selection and expanded sections, including after failed tests. Results stay in session memory only. Setting or removing a key clears that provider's row verdict; the last-test line survives reopens and key changes until a newer test replaces it. Unregistered row labels remain unchanged. **Remove key** appears only for an oct config key; removing it can reveal an environment/file fallback. Credential group, child and action rows never participate in checkboxes, select-all, tool ordering or saved `enabled_tools`. Confirm saves selected tools; cancel exits without saving that selection (completed key changes are already saved).
+
+Masked source labels and the standalone registered count use local config, environment and files without subprocesses or network calls. Copilot authentication available only through `gh auth token` is checked by **Test connection** or `credential list`, not the picker count. With non-terminal stdin, the existing sequential credential setup prompts after tool selection remain available; empty input skips.
+
+Supported providers: `commandcode`, `kimi`, `zai`, `deepseek`, `openrouter`, `minimax`, `grok`, `copilot`. Unknown providers exit 2 with the supported list.
+
+Keys live in the existing `~/.oct/config.yaml` under `provider_api_keys.<provider>`; Copilot keeps `github_api_token`. Atomic saves use a 0600 temporary file and rename; the config is 0600 and its directory 0700. Prefer `--stdin` or the hidden prompt to avoid shell history. Lists expose only the last four characters for keys longer than eight characters; shorter keys appear as `****`.
+
+Resolution order is **oct config → environment → provider-owned file/CLI**. Existing environment fallback order is preserved: Z.ai uses `ZAI_API_KEY`, `ZHIPU_API_KEY`, then `ANTHROPIC_AUTH_TOKEN` only with a Z.ai/Zhipu `ANTHROPIC_BASE_URL`; MiniMax uses `MINIMAX_CODING_API_KEY`, then `MINIMAX_API_KEY`; Copilot uses `GITHUB_API_TOKEN`, `GITHUB_TOKEN`, then `gh auth token`. Other environment variable names appear in `credential list`. A saved Z.ai key uses the global Z.ai endpoint. Explicit Kimi/Grok account homes retain their independent credentials. Removing an oct key allows the next source to take effect. `oct doctor credentials` documents this order and shows config sources. General `oct config list --json` and `oct config update --payload` remain allowlisted and exclude credentials; keys are never exported to usage history or menubar plists.
+
 ## 1) `oct update`
 
 Updates `oct` itself.
@@ -68,7 +113,7 @@ Notes:
 - Qwen Code has no public usage API; oct counts today's local token-usage records (`~/.qwen/**/usage/token-usage-*.jsonl`) against `qwen_daily_limit` (default 100, this machine only).
 - MiniMax plan quota (5h + weekly) comes from `POST /v1/coding_plan/remains` (`MINIMAX_CODING_API_KEY` or `MINIMAX_API_KEY`; `MINIMAX_REGION=cn` switches to the mainland host).
 - Standalone providers (`zai`, `deepseek`, `openrouter`, `grok`) have no CLI behind them and are fetched only when listed in `agent_order` or `enabled_tools`.
-- Multiple accounts (codex, kimi, qwen, grok): `oct config account add <provider> <name> <dir>` registers an extra credential directory, reading that directory exactly like the default row reads `~/.codex` / `~/.kimi-code` / `~/.qwen` / `~/.grok` (account rows skip the provider's global env token so two rows never report the same account). Account rows REPLACE the default provider row: with several accounts the rows are `<provider>:<name>` (`codex:work`, `codex:personal`); with a single account the row renders under the plain provider name (`codex`); with none, the default row stays as before. Remove with `oct config account remove <provider> <name>`, inspect with `oct config account list`; the underlying `accounts` config key also accepts hand-written per-provider entries (the older `codex_accounts` key still reads as the codex section). Account rows appear whenever their base provider row would (dropping the provider from `enabled_tools` drops them too), get compact-title tokens `<letter><first letter>` (e.g. `XW`, `KP`), and are valid `--provider` keys in `oct alert config`. The `oct config` TUI has an "Add codex account…" action row under the codex tool row.
+- Multiple accounts (codex, kimi, qwen, grok): `oct config account add <provider> <name> <dir>` registers an extra credential directory, reading that directory exactly like the default row reads `~/.codex` / `~/.kimi-code` / `~/.qwen` / `~/.grok` (account rows skip the provider's global config and env tokens so two rows never report the same account). Account rows REPLACE the default provider row: with several accounts the rows are `<provider>:<name>` (`codex:work`, `codex:personal`); with a single account the row renders under the plain provider name (`codex`); with none, the default row stays as before. Remove with `oct config account remove <provider> <name>`, inspect with `oct config account list`; the underlying `accounts` config key also accepts hand-written per-provider entries (the older `codex_accounts` key still reads as the codex section). Account rows appear whenever their base provider row would (dropping the provider from `enabled_tools` drops them too), get compact-title tokens `<letter><first letter>` (e.g. `XW`, `KP`), and are valid `--provider` keys in `oct alert config`. The `oct config` TUI has an "Add codex account…" action row under the codex tool row.
 - `(experimental)` marks providers whose response fields were written from community sources and not yet confirmed against a live subscription (2026-09-20: live-verified = codex, claude, commandcode, opencode, antigravity, openrouter; kimi auth path verified, schema pending quota reset).
 - Legacy config values `gemini` and `gemini-cli` are still accepted, but they normalize internally to `agy`.
 
