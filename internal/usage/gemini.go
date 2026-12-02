@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/suho-han/one-click-ai-tools/internal/execenv"
+	"github.com/suho-han/one-click-ai-tools/internal/update"
 )
 
 func baseAntigravityUsageResult() UsageResult {
@@ -29,6 +30,46 @@ func baseAntigravityUsageResult() UsageResult {
 
 var antigravityUsageCommandOutput = commandOutputDetached
 
+// antigravityVersionCommandOutput runs `agy --version`; a variable so tests
+// can fake the installed agy version without a real binary.
+var antigravityVersionCommandOutput = commandOutputDetached
+
+// antigravityUsageMinVersion is the first agy release with the `agy usage`
+// subcommand. Unlike `agy --print /usage`, it never starts agy's interactive
+// OAuth flow: signed out, it prints "Please sign in to view account usage"
+// and exits. `--print /usage` instead opens a Google sign-in page in the
+// browser and waits for the code even with no controlling terminal, which
+// is how a background menubar refresh kept asking the user to log in.
+const antigravityUsageMinVersion = "1.5.22"
+
+var antigravityVersionRe = regexp.MustCompile(`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`)
+
+// antigravityUsageArgs is the only agy invocation oct uses to read quota.
+var antigravityUsageArgs = []string{"usage"}
+
+// antigravityInstalledVersion reports the installed agy version and whether
+// it has the login-free `agy usage` subcommand. An unreadable version counts
+// as unsupported: oct must never fall back to the browser-opening
+// `--print /usage` path.
+func antigravityInstalledVersion(ctx context.Context) (version string, supported bool) {
+	out, err := antigravityVersionCommandOutput(ctx, 5*time.Second, "agy", "--version")
+	if err != nil {
+		return "", false
+	}
+	version = antigravityVersionRe.FindString(out)
+	if version == "" {
+		return "", false
+	}
+	return version, !update.VersionIsNewer(version, antigravityUsageMinVersion)
+}
+
+func antigravityUnsupportedVersionMessage(version string) string {
+	if version == "" {
+		version = "unknown version"
+	}
+	return fmt.Sprintf("No data: agy %s cannot report usage without a login prompt; update agy to %s or newer (oct agent-update agy)", version, antigravityUsageMinVersion)
+}
+
 // describeAntigravityCredential reports the agy CLI delegation: oct never
 // holds Antigravity credentials, the `agy` binary manages them itself, so the
 // meaningful check is only whether that binary is reachable.
@@ -40,7 +81,7 @@ func describeAntigravityCredential() CredentialStatus {
 		Found:    found,
 	}})
 	if !found {
-		status.Note = "install the agy CLI; oct delegates `agy --print /usage`"
+		status.Note = "install the agy CLI; oct delegates `agy usage`"
 	}
 	return status
 }
@@ -73,11 +114,15 @@ func ReconnectAntigravity(ctx context.Context) error {
 	defer unlock()
 
 	// An initial prompt can run after sign-in. Only queue /logout when agy
-	// hasn't already reported that it needs a login. The detached probe can
-	// wait for an OAuth code even after printing the auth-required diagnostic.
-	out, probeErr := antigravityUsageCommandOutput(ctx, 3*time.Second, command.Path, "--print", "/usage")
-	if !isAntigravityAuthFailure(out, probeErr) {
-		command.Args = append(command.Args, "--prompt-interactive", "/logout")
+	// hasn't already reported that it needs a login. The probe uses the
+	// login-free `agy usage`; on an older agy, skip the probe (and /logout)
+	// rather than run `--print /usage`, which would open a second sign-in
+	// page in the browser.
+	if _, supported := antigravityInstalledVersion(ctx); supported {
+		out, probeErr := antigravityUsageCommandOutput(ctx, 15*time.Second, command.Path, antigravityUsageArgs...)
+		if !isAntigravityAuthFailure(out, probeErr) {
+			command.Args = append(command.Args, "--prompt-interactive", "/logout")
+		}
 	}
 
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -124,13 +169,21 @@ func fetchAntigravityCLIUsage(ctx context.Context, base UsageResult) (UsageResul
 		return base, true
 	}
 
+	// Never launch an agy that lacks `agy usage`: its only alternative,
+	// `--print /usage`, opens a browser sign-in when the session is missing.
+	if version, supported := antigravityInstalledVersion(ctx); !supported {
+		base.Message = antigravityUnsupportedVersionMessage(version)
+		return base, true
+	}
+
 	// Leave time to classify and persist agy's output before the outer
-	// usage deadline. An unauthenticated agy can wait for an OAuth code.
+	// usage deadline. agy can spend 5s on a keyring timeout before it falls
+	// back to file-based credentials.
 	timeout := 20 * time.Second
 	if deadline, ok := ctx.Deadline(); ok {
 		timeout = min(timeout, time.Until(deadline)-time.Second)
 	}
-	out, err := antigravityUsageCommandOutput(ctx, timeout, "agy", "--print", "/usage")
+	out, err := antigravityUsageCommandOutput(ctx, timeout, "agy", antigravityUsageArgs...)
 	if isAntigravityAuthFailure(out, err) {
 		detail := antigravityAuthFailureDetail(out, err)
 		markAntigravityAuthFailure(now, detail)
@@ -154,7 +207,7 @@ func fetchAntigravityCLIUsage(ctx context.Context, base UsageResult) (UsageResul
 	result.Limit = "100"
 	result.Buckets = map[string]string{}
 	result.BucketResets = map[string]string{}
-	result.Message = "Usage parsed from agy --print /usage"
+	result.Message = "Usage parsed from agy usage"
 
 	maxUsed := 0.0
 	debugParts := make([]string, 0, len(rows))

@@ -248,7 +248,7 @@ func TestRenderTableShowsAllAntigravityModelBuckets(t *testing.T) {
 		Limit:    "100",
 		Unit:     "percent",
 		Source:   "agy-cli",
-		Message:  "Usage parsed from agy --print /usage",
+		Message:  "Usage parsed from agy usage",
 		Buckets: map[string]string{
 			"model:Claude/GPT 5h":     "64.0",
 			"model:Claude/GPT 7d":     "32.0",
