@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Antigravity usage comes from `agy --print /usage`, which boots a full CLI
+// Antigravity usage comes from `agy usage`, which boots a full CLI
 // session (language server, loadCodeAssist, keychain token refresh) on every
 // call, and the menubar refreshes every minute. Two guards keep that poll
 // from destabilizing the agy credentials it depends on:
@@ -180,11 +180,15 @@ var antigravityAuthFailureMarkers = []string{
 	"authentication failed",
 	"login required",
 	"failed to open browser",
+	// `agy usage` (1.5.22+) when signed out: "Please sign in to view
+	// account usage. Launch the CLI without arguments to sign in."
+	"please sign in",
+	"sign in to view account usage",
 	"could not open browser automatically",
 	"oauth-callback",
 }
 
-// isAntigravityAuthFailure classifies an `agy --print /usage` run as an
+// isAntigravityAuthFailure classifies an `agy usage` run as an
 // auth failure when its combined output carries an auth-problem marker.
 func isAntigravityAuthFailure(output string, err error) bool {
 	combined := strings.ToLower(output)

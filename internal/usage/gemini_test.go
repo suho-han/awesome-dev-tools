@@ -24,6 +24,30 @@ func withRedirectedAntigravityCache(t *testing.T) string {
 	return path
 }
 
+// Tests must never run the real agy binary: default the version probe to a
+// release with the login-free `agy usage` subcommand.
+func init() {
+	antigravityVersionCommandOutput = fakeAntigravityVersion("1.5.22")
+}
+
+func fakeAntigravityVersion(version string) func(context.Context, time.Duration, string, ...string) (string, error) {
+	return func(context.Context, time.Duration, string, ...string) (string, error) {
+		return version, nil
+	}
+}
+
+func withAntigravityVersion(t *testing.T, version string, err error) {
+	t.Helper()
+	old := antigravityVersionCommandOutput
+	t.Cleanup(func() { antigravityVersionCommandOutput = old })
+	antigravityVersionCommandOutput = func(_ context.Context, _ time.Duration, name string, args ...string) (string, error) {
+		if name != "agy" || len(args) != 1 || args[0] != "--version" {
+			t.Fatalf("version probe = %s %v, want agy --version", name, args)
+		}
+		return version, err
+	}
+}
+
 // withMockAntigravityUsageCommand replaces the agy invocation with a canned
 // response and returns a counter of how many times it ran.
 func withMockAntigravityUsageCommand(t *testing.T, output string, err error) func() int {
@@ -40,8 +64,8 @@ func withMockAntigravityUsageCommand(t *testing.T, output string, err error) fun
 		if name != "agy" {
 			t.Fatalf("command = %q, want agy", name)
 		}
-		if len(args) != 2 || args[0] != "--print" || args[1] != "/usage" {
-			t.Fatalf("args = %v, want [--print /usage]", args)
+		if len(args) != 1 || args[0] != "usage" {
+			t.Fatalf("args = %v, want [usage]: --print /usage opens a browser sign-in", args)
 		}
 		return output, err
 	}
@@ -143,7 +167,7 @@ func TestParseAntigravityCLIUsage(t *testing.T) {
 	}
 }
 
-func TestFetchAntigravityUsageUsesAgyPrintUsage(t *testing.T) {
+func TestFetchAntigravityUsageUsesAgyUsageSubcommand(t *testing.T) {
 	withMockAntigravityUsageCommand(t, "Gemini Models\tWeekly Limit Remaining\t100%\t2026-09-10T17:41:25Z\nClaude and GPT models\tWeekly Limit Remaining\t87.5%\t2026-09-10T17:41:25Z\n", nil)
 
 	result := FetchAntigravityUsage(t.Context())
@@ -335,6 +359,7 @@ func TestIsAntigravityAuthFailure(t *testing.T) {
 		{"rate limit", "429 Too Many Requests", errors.New("exit status 1"), false},
 		{"keychain auth error", "", errors.New("exit status 1: You are not logged into Antigravity."), true},
 		{"browser fallback", "Failed to open browser: exit status 1", nil, true},
+		{"agy usage signed out", "", errors.New("exit status 1: Error: Please sign in to view account usage. Launch the CLI without arguments to sign in."), true},
 		{"plain failure", "", errors.New("exit status 1: something else broke"), false},
 		{"success output", "Gemini Models\tWeekly Limit Remaining\t99%\ttomorrow", nil, false},
 	}
@@ -510,5 +535,72 @@ func TestFetchAntigravityUsageSuccessClearsBackoff(t *testing.T) {
 	}
 	if entry := readAntigravityUsageCache(); entry.BackoffUntilMs != 0 || entry.BackoffReason != "" {
 		t.Fatalf("expected success to clear the backoff record, got %#v", entry)
+	}
+}
+
+// Regression: agy releases without `agy usage` only offer `--print /usage`,
+// which opens a browser sign-in page whenever the session is missing. oct
+// must report the old version instead of launching agy at all.
+func TestFetchAntigravityUsageSkipsAgyWithoutUsageSubcommand(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version string
+		err     error
+	}{
+		{"older release", "1.5.21", nil},
+		{"unparseable version", "agy dev build", nil},
+		{"version probe failed", "", errors.New("exit status 1")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := withMockAntigravityUsageCommand(t, "Gemini Models\tWeekly Limit Remaining\t99%\ttomorrow\n", nil)
+			withAntigravityVersion(t, tc.version, tc.err)
+
+			result := FetchAntigravityUsage(t.Context())
+			if calls() != 0 {
+				t.Fatalf("agy ran %d times; an agy without `agy usage` must not be launched", calls())
+			}
+			if result.Status != "warn" || result.AuthRequired {
+				t.Fatalf("expected a non-auth warning, got %+v", result)
+			}
+			if !strings.Contains(result.Message, antigravityUsageMinVersion) {
+				t.Fatalf("expected update hint naming %s, got %q", antigravityUsageMinVersion, result.Message)
+			}
+		})
+	}
+}
+
+func TestAntigravityInstalledVersion(t *testing.T) {
+	for _, tc := range []struct {
+		output    string
+		version   string
+		supported bool
+	}{
+		{"1.5.22\n", "1.5.22", true},
+		{"agy version 1.6.0", "1.6.0", true},
+		{"1.5.21", "1.5.21", false},
+		{"1.5.22-beta.1", "1.5.22-beta.1", false},
+		{"unknown", "", false},
+	} {
+		withAntigravityVersion(t, tc.output, nil)
+		version, supported := antigravityInstalledVersion(t.Context())
+		if version != tc.version || supported != tc.supported {
+			t.Fatalf("antigravityInstalledVersion(%q) = %q, %v; want %q, %v", tc.output, version, supported, tc.version, tc.supported)
+		}
+	}
+}
+
+// Regression: a signed-out `agy usage` is an auth failure, so oct backs off
+// and shows the reconnect badge instead of polling agy every refresh.
+func TestFetchAntigravityUsageSignedOutAgyUsageBacksOff(t *testing.T) {
+	calls := withMockAntigravityUsageCommand(t, "",
+		errors.New("exit status 1: Error: Please sign in to view account usage. Launch the CLI without arguments to sign in."))
+
+	first := FetchAntigravityUsage(t.Context())
+	if first.Status != "warn" || !first.AuthRequired {
+		t.Fatalf("expected reconnect warning, got %+v", first)
+	}
+	_ = FetchAntigravityUsage(t.Context())
+	if calls() != 1 {
+		t.Fatalf("expected agy to run once and then back off, got %d runs", calls())
 	}
 }

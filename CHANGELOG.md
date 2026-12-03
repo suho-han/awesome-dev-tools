@@ -19,6 +19,8 @@ All notable changes to this project will be documented in this file. See [standa
 
 ### Bug Fixes
 
+* **usage:** read Antigravity quota with the login-free `agy usage` subcommand (agy 1.5.22+) instead of `agy --print /usage`, which opened a Google sign-in page in the browser on every refresh that found no session, even without a controlling terminal. Older agy releases are no longer launched for usage; the row asks to update agy.
+
 * **usage:** open Antigravity sign-in directly during reconnect, without a manual `/logout`.
 * **menubar:** offer re-login only for confirmed OAuth failures and prevent a second Codex credit spend during the first spend and follow-up refresh.
 * **menubar:** refuse a Codex reset credit spend if the account or credentials no longer match the usage snapshot.
