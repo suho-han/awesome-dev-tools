@@ -52,6 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/sc
 
 # Remove an existing install (before reinstalling)
 rm -f ~/.local/bin/oct ~/.local/bin/OctMenubarApp
+rm -rf ~/.local/bin/OctMenubarApp.app
 ```
 
 </details>
@@ -260,7 +261,7 @@ macOS release tarballs bundle the Swift menubar helper: the install script and `
 oct menubar                # run the menu bar app
 oct menubar doctor         # inspect helper resolution / launch mode
 oct menubar build-helper   # build the Swift helper
-oct menubar install-helper # install to ~/.local/bin/OctMenubarApp
+oct menubar install-helper # install to ~/.local/bin/OctMenubarApp.app
 ```
 
 <details>

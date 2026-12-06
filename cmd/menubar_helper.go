@@ -128,10 +128,19 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 		}
 	}
 
+	// Install locations hold the helper as <name>.app (see
+	// menubar_bundle.go); the bare <name> executable is what installs before
+	// the bundle layout left behind, still honored so an un-updated install
+	// keeps working.
+	appendInstalled := func(dir string) {
+		appendCandidate(menubarHelperBundleExecutable(dir, helperName))
+		appendCandidate(filepath.Join(dir, helperName))
+	}
+
 	// Self-update places the bundled helper beside the executable, including
 	// custom OCT_INSTALL_DIR installs that are absent from PATH.
 	if execPath = strings.TrimSpace(execPath); execPath != "" {
-		appendCandidate(filepath.Join(filepath.Dir(execPath), helperName))
+		appendInstalled(filepath.Dir(execPath))
 	}
 
 	if rawPath := strings.TrimSpace(env["PATH"]); rawPath != "" {
@@ -139,7 +148,7 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 			if strings.TrimSpace(dir) == "" {
 				continue
 			}
-			appendCandidate(filepath.Join(dir, helperName))
+			appendInstalled(dir)
 		}
 	}
 
@@ -150,7 +159,7 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 		}
 	}
 	if home != "" {
-		appendCandidate(filepath.Join(home, ".local", "bin", helperName))
+		appendInstalled(filepath.Join(home, ".local", "bin"))
 	}
 
 	return candidates
@@ -422,13 +431,7 @@ func installMenubarHelper(projectDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return "", err
-	}
-	if err := copyExecutableFile(src, dst); err != nil {
-		return "", err
-	}
-	return dst, nil
+	return installMenubarHelperBundle(src, filepath.Dir(dst), menubarHelperNameForTrack(currentMenubarTrack()))
 }
 
 // menubarHelperVersionMarker is the literal BuildVersion.swift embeds in the

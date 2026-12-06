@@ -79,10 +79,14 @@ print_install_summary() {
 }
 
 # install_menubar_helper installs the Swift menubar helper bundled at the
-# root of darwin release tarballs next to the oct binary (a PATH dir, so the
-# helper discovery in 'oct menubar doctor' finds it). Best-effort: a failure
-# or an older asset without the helper only notes and continues -- the
-# legacy Go menubar remains the fallback.
+# root of darwin release tarballs next to the oct binary as a minimal app
+# bundle, ${HELPER_NAME}.app (the same layout 'oct update' and 'oct menubar
+# install-helper' produce; see cmd/menubar_bundle.go). macOS 26+ gates status
+# items per app: a bare executable has no identity of its own, so macOS files
+# its menu bar item under whichever app launched it (an IDE terminal, say) and
+# it can stay hidden. Best-effort: a failure or an older asset without the
+# helper only notes and continues -- the legacy Go menubar remains the
+# fallback.
 install_menubar_helper() {
     helper_installed=''
     if [ "$os_name" != "darwin" ]; then
@@ -95,27 +99,99 @@ install_menubar_helper() {
         ui_note "Menubar helper not found in the archive; skipping (older releases do not bundle it)."
         return 0
     fi
-    ui_step "Installing menubar helper (${HELPER_NAME})"
-    if ! mkdir -p "$INSTALL_DIR" 2>/dev/null; then
-        helper_summary='install failed (legacy menubar still works)'
-        ui_note "Menubar helper install failed; continuing without it."
-        return 0
-    fi
-    if command -v install >/dev/null 2>&1; then
-        if install -m 0755 "$helper_candidate" "${INSTALL_DIR}/${HELPER_NAME}"; then
-            helper_installed="${INSTALL_DIR}/${HELPER_NAME}"
-        fi
-    else
-        if cp "$helper_candidate" "${INSTALL_DIR}/${HELPER_NAME}" && chmod 0755 "${INSTALL_DIR}/${HELPER_NAME}"; then
-            helper_installed="${INSTALL_DIR}/${HELPER_NAME}"
-        fi
-    fi
-    if [ -n "$helper_installed" ]; then
+    ui_step "Installing menubar helper (${HELPER_NAME}.app)"
+    if build_menubar_helper_bundle "$helper_candidate"; then
+        helper_installed="${INSTALL_DIR}/${HELPER_NAME}.app"
         helper_summary="$helper_installed"
         ui_done "Menubar helper installed"
     else
         helper_summary='install failed (legacy menubar still works)'
         ui_note "Menubar helper install failed; continuing without it."
+    fi
+    return 0
+}
+
+# build_menubar_helper_bundle assembles ${HELPER_NAME}.app in a staging dir
+# and swaps it in by rename (a running helper keeps its unlinked executable).
+# CFBundleIdentifier is the helper name on purpose: the bare executable used
+# it as its preferences domain, so menubar settings carry over.
+build_menubar_helper_bundle() {
+    src=$1
+    bundle="${INSTALL_DIR}/${HELPER_NAME}.app"
+    staging="${INSTALL_DIR}/.${HELPER_NAME}.app.tmp.$$"
+    helper_version=${release_version#v}
+    if [ "$helper_version" = "latest" ]; then
+        helper_version=0
+    fi
+    display_name='oct menubar'
+    daemon_label='com.oct.menubar'
+    if [ "$HELPER_NAME" = "$BETA_HELPER_NAME" ]; then
+        display_name='oct menubar (beta)'
+        daemon_label='com.oct-beta.menubar'
+    fi
+
+    mkdir -p "$INSTALL_DIR" 2>/dev/null || return 1
+    rm -rf "$staging"
+    mkdir -p "${staging}/Contents/MacOS" || return 1
+    cp "$src" "${staging}/Contents/MacOS/${HELPER_NAME}" || { rm -rf "$staging"; return 1; }
+    chmod 0755 "${staging}/Contents/MacOS/${HELPER_NAME}" || { rm -rf "$staging"; return 1; }
+    cat >"${staging}/Contents/Info.plist" <<PLIST || { rm -rf "$staging"; return 1; }
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>${HELPER_NAME}</string>
+    <key>CFBundleName</key>
+    <string>${HELPER_NAME}</string>
+    <key>CFBundleDisplayName</key>
+    <string>${display_name}</string>
+    <key>CFBundleExecutable</key>
+    <string>${HELPER_NAME}</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${helper_version}</string>
+    <key>CFBundleVersion</key>
+    <string>${helper_version}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+    # Best-effort re-sign so the signature covers Info.plist; the executable
+    # keeps its own linker signature either way.
+    if command -v codesign >/dev/null 2>&1; then
+        codesign --force --sign - "$staging" >/dev/null 2>&1 || true
+    fi
+    # Over an existing bundle, move file by file so the executable path never
+    # disappears (a running helper keeps its unlinked executable either way).
+    if [ -d "$bundle" ]; then
+        mkdir -p "${bundle}/Contents/MacOS" || { rm -rf "$staging"; return 1; }
+        mv -f "${staging}/Contents/MacOS/${HELPER_NAME}" "${bundle}/Contents/MacOS/${HELPER_NAME}" || { rm -rf "$staging"; return 1; }
+        mv -f "${staging}/Contents/Info.plist" "${bundle}/Contents/Info.plist" || { rm -rf "$staging"; return 1; }
+        if [ -f "${staging}/Contents/_CodeSignature/CodeResources" ]; then
+            mkdir -p "${bundle}/Contents/_CodeSignature"
+            mv -f "${staging}/Contents/_CodeSignature/CodeResources" "${bundle}/Contents/_CodeSignature/CodeResources"
+        fi
+        rm -rf "$staging"
+    elif ! mv "$staging" "$bundle"; then
+        rm -rf "$staging"
+        return 1
+    fi
+    # Drop the identity-less bare executable older installs left behind.
+    if [ -f "${INSTALL_DIR}/${HELPER_NAME}" ]; then
+        rm -f "${INSTALL_DIR}/${HELPER_NAME}"
+    fi
+    # A launch-at-login daemon registered by an older install points at that
+    # bare executable; repoint it so the next login still starts the helper.
+    daemon_plist="${HOME}/Library/LaunchAgents/${daemon_label}.plist"
+    if [ -f "$daemon_plist" ] && [ -x /usr/libexec/PlistBuddy ]; then
+        /usr/libexec/PlistBuddy -c "Set :ProgramArguments:0 ${bundle}/Contents/MacOS/${HELPER_NAME}" "$daemon_plist" >/dev/null 2>&1 || true
     fi
     return 0
 }
@@ -199,13 +275,20 @@ launch_menubar_app() {
         ui_note "Menubar helper not installed; skipping auto-launch."
         return 0
     fi
-    if command -v pgrep >/dev/null 2>&1 && pgrep -x "$HELPER_NAME" >/dev/null 2>&1; then
+    # pgrep -f, not -x: macOS truncates process names to 16 characters, so
+    # -x never matches "OctMenubarApp-beta".
+    if command -v pgrep >/dev/null 2>&1 && pgrep -f "/${HELPER_NAME}\$" >/dev/null 2>&1; then
         ui_note "Menubar helper already running; keeping the existing instance."
         return 0
     fi
     ui_step "Launching menubar helper"
-    OCT_MENUBAR_OCT_PATH="${INSTALL_DIR}/${BIN_NAME}" nohup "$helper_installed" >/dev/null 2>&1 &
-    ui_done "Menubar helper launched"
+    # Through LaunchServices so the helper is its own app, not a child of
+    # this terminal (see install_menubar_helper).
+    if open -n -g "$helper_installed" --env "OCT_MENUBAR_OCT_PATH=${INSTALL_DIR}/${BIN_NAME}" >/dev/null 2>&1; then
+        ui_done "Menubar helper launched"
+    else
+        ui_note "Menubar helper launch failed; start it later with '${BIN_NAME} menubar'."
+    fi
 }
 
 run_installed_config() {
