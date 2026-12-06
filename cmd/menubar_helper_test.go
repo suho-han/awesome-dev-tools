@@ -193,6 +193,42 @@ func TestIsMenubarStopTarget(t *testing.T) {
 			want:    false,
 		},
 		{
+			name:    "Bare oct-beta menubar",
+			pid:     107,
+			command: "/Users/me/.local/bin/oct-beta menubar",
+			want:    true,
+		},
+		{
+			name:    "Helper-spawned daemon toggle is not an instance",
+			pid:     108,
+			command: "/Users/me/.local/bin/oct-beta menubar daemon enable",
+			want:    false,
+		},
+		{
+			name:    "Lingering reconnect is not an instance",
+			pid:     109,
+			command: "/Users/me/.local/bin/oct-beta menubar reconnect claude",
+			want:    false,
+		},
+		{
+			name:    "Concurrent doctor is not an instance",
+			pid:     110,
+			command: "/Users/me/bin/oct menubar doctor",
+			want:    false,
+		},
+		{
+			name:    "Shell that mentions oct menubar is not an instance",
+			pid:     111,
+			command: "zsh -c B=~/.local/bin; $B/oct-beta menubar stop; $B/oct-beta menubar --daemon; sleep 4",
+			want:    false,
+		},
+		{
+			name:    "go run temp binary",
+			pid:     112,
+			command: "/var/folders/xy/T/go-build123/b001/exe/main menubar --foreground",
+			want:    true,
+		},
+		{
 			name:    "Swift build is not a running helper",
 			pid:     105,
 			command: "/usr/bin/swift build --package-path /repo/macos/OctMenubar",
