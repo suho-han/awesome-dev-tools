@@ -56,6 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/sc
 
 # 이미 설치된 바이너리 제거 (재설치 전)
 rm -f ~/.local/bin/oct ~/.local/bin/OctMenubarApp
+rm -rf ~/.local/bin/OctMenubarApp.app
 ```
 
 </details>
@@ -307,7 +308,7 @@ macOS 릴리즈 tarball(`oct` 설치 스크립트, `oct update`)에는 Swift men
 oct menubar                # 메뉴바 앱 실행
 oct menubar doctor         # helper 탐색/launch 상태 점검
 oct menubar build-helper   # Swift helper build
-oct menubar install-helper # ~/.local/bin/OctMenubarApp 로 설치
+oct menubar install-helper # ~/.local/bin/OctMenubarApp.app 로 설치
 ```
 
 <details>

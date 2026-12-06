@@ -397,11 +397,12 @@ func installMenubarHelperFromArchive(archivePath, extractDir, octPath string) er
 	if err := extractTarGzBinary(archivePath, extractDir, menubarHelperBinaryName); err != nil {
 		return fmt.Errorf("helper not bundled in release archive: %w", err)
 	}
-	dst := filepath.Join(filepath.Dir(octPath), menubarHelperNameForTrack(currentMenubarTrack()))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	return copyExecutableFile(filepath.Join(extractDir, menubarHelperBinaryName), dst)
+	_, err := installMenubarHelperBundle(
+		filepath.Join(extractDir, menubarHelperBinaryName),
+		filepath.Dir(octPath),
+		menubarHelperNameForTrack(currentMenubarTrack()),
+	)
+	return err
 }
 
 func installReleaseAsset(ctx context.Context, repo string, asset releaseAsset) error {
