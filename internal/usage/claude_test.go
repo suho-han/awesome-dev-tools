@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -233,7 +234,12 @@ func TestParseClaudeCLIUsageKeepsScopedWeeklySeparate(t *testing.T) {
 func stubClaudeResetVersion(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nprintf '2.1.322 (Claude Code)\\n'\n"), 0o700); err != nil {
+	name, script := "claude", "#!/bin/sh\nprintf '2.1.322 (Claude Code)\\n'\n"
+	if runtime.GOOS == "windows" {
+		// exec resolves "claude" through PATHEXT; a shell script cannot run there.
+		name, script = "claude.bat", "@echo 2.1.322 (Claude Code)\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

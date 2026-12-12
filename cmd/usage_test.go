@@ -170,7 +170,7 @@ func TestUsageCommandReturnsErrorForJSONFetchFailure(t *testing.T) {
 
 func TestUsageCommandHistoryAndTrend(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	isolateTestHome(t, home)
 	t.Setenv("OCT_USAGE_HISTORY", "")
 	histPath := filepath.Join(home, ".oct", "state", "usage-history.jsonl")
 

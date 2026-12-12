@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -275,7 +276,7 @@ func TestCredentialPickerScriptedFlow(t *testing.T) {
 		t.Fatalf("selection changed: %v", saved.GetStringSlice("enabled_tools"))
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 		t.Fatal("config not private")
 	}
 	if strings.Contains(out.String(), "scripted-key-1234") || strings.Contains(out.String(), "deepseek credential saved.") || strings.Contains(out.String(), "deepseek ok") {

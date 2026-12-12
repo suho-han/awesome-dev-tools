@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,6 +56,25 @@ func TestStatuslineConfigGolden(t *testing.T) {
 	}
 }
 
+// skipStatuslineInstallOnWindows skips install round trips where
+// runStatuslineInstall refuses by design; TestStatuslineInstallRefusedOnWindows
+// covers that refusal on every platform.
+func skipStatuslineInstallOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("statusline install is not supported on windows")
+	}
+}
+
+func TestStatuslineInstallRefusedOnWindows(t *testing.T) {
+	for _, target := range []string{"xbar", "swiftbar", "zsh"} {
+		err := runStatuslineInstall(io.Discard, target, "/x/oct", t.TempDir(), false, "windows")
+		if err == nil || !strings.Contains(err.Error(), "not supported on windows") {
+			t.Fatalf("%s: err = %v, want windows refusal", target, err)
+		}
+	}
+}
+
 func TestStatuslineConfigUnknownTarget(t *testing.T) {
 	out, errOut, code := runStatusline(t, "statusline", "config", "nope")
 	if code != 2 || out != "" || !strings.Contains(errOut, "supported: waybar") {
@@ -63,6 +83,7 @@ func TestStatuslineConfigUnknownTarget(t *testing.T) {
 }
 
 func TestStatuslineInstallCreateRefuseForce(t *testing.T) {
+	skipStatuslineInstallOnWindows(t)
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "oct.5m.sh")
 	out, errOut, code := runStatusline(t, "statusline", "install", "xbar", "--dir", dir)
@@ -178,7 +199,7 @@ func TestStatuslineZshTarget(t *testing.T) {
 
 func TestStatuslineZshDefaultDir(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	isolateTestHome(t, home)
 	t.Setenv("ZSH_CUSTOM", "")
 	if _, err := statuslineDefaultDir("zsh", "linux"); err == nil || !strings.Contains(err.Error(), "--dir") {
 		t.Fatalf("expected --dir error, got %v", err)
@@ -198,6 +219,7 @@ func TestStatuslineZshDefaultDir(t *testing.T) {
 }
 
 func TestStatuslineInstallZsh(t *testing.T) {
+	skipStatuslineInstallOnWindows(t)
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "oct.plugin.zsh")
 	out, errOut, code := runStatusline(t, "statusline", "install", "zsh", "--dir", dir, "--path", "/x/oct")

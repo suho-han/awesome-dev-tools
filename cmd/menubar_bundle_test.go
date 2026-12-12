@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -26,6 +27,7 @@ func writeFakeHelper(t *testing.T, path, content string) {
 }
 
 func TestInstallMenubarHelperBundleLayout(t *testing.T) {
+	skipMenubarBundleOnWindows(t)
 	stubMenubarBundleSigning(t)
 	dir := t.TempDir()
 	src := filepath.Join(t.TempDir(), "OctMenubarApp")
@@ -87,7 +89,17 @@ func TestInstallMenubarHelperBundleReplacesBareExecutable(t *testing.T) {
 	}
 }
 
+// skipMenubarBundleOnWindows skips assertions about the macOS-only .app
+// bundle that rely on POSIX paths and executable bits.
+func skipMenubarBundleOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the menubar helper bundle is macOS-only")
+	}
+}
+
 func TestMenubarHelperBundlePathAndInstallDir(t *testing.T) {
+	skipMenubarBundleOnWindows(t)
 	exe := "/Users/me/.local/bin/OctMenubarApp-beta.app/Contents/MacOS/OctMenubarApp-beta"
 	if got := menubarHelperBundlePath(exe); got != "/Users/me/.local/bin/OctMenubarApp-beta.app" {
 		t.Fatalf("bundle path = %q", got)

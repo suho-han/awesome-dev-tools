@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -96,9 +97,10 @@ func TestCredentialSetRemoveRoundTrip(t *testing.T) {
 		if removed, err := removeProviderCredential(p.Name); err != nil || removed {
 			t.Fatal("absent removal mismatch")
 		}
+		// Windows has no POSIX permission bits to assert.
 		for file, want := range map[string]os.FileMode{path: 0600, filepath.Dir(path): 0700} {
 			info, err := os.Stat(file)
-			if err != nil || info.Mode().Perm() != want {
+			if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != want) {
 				t.Fatalf("wrong mode: %s", file)
 			}
 		}
