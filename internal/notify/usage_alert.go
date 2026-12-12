@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -78,16 +79,11 @@ func MaybeSendUsageAlerts(results []usage.UsageResult, cfg UsageAlertConfig, now
 	} else {
 		defer unlock()
 	}
-	st, _ := loadState(cfg.StatePath)
-	if st.LastSent == nil {
-		st.LastSent = map[string]time.Time{}
+	st, err := loadState(cfg.StatePath)
+	if err != nil {
+		return err
 	}
-	if st.LastThreshold == nil {
-		st.LastThreshold = map[string]float64{}
-	}
-	if st.SnoozedUntil == nil {
-		st.SnoozedUntil = map[string]time.Time{}
-	}
+	var failures []error
 	stateChanged := cleanupExpiredSnooze(&st, now)
 
 	cooldown := time.Duration(cfg.CooldownMinutes) * time.Minute
@@ -119,13 +115,17 @@ func MaybeSendUsageAlerts(results []usage.UsageResult, cfg UsageAlertConfig, now
 				st.LastSent[key] = now
 				st.LastThreshold[key] = h.Threshold
 				sentAny = true
+			} else {
+				failures = append(failures, fmt.Errorf("notify %s: %w", key, err))
 			}
 		}
 	}
 	if sentAny || stateChanged {
-		return saveState(cfg.StatePath, st)
+		if err := saveState(cfg.StatePath, st); err != nil {
+			failures = append(failures, err)
+		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func normalizeConfig(cfg UsageAlertConfig) UsageAlertConfig {
@@ -261,9 +261,9 @@ func SetSnooze(path, provider, window string, until time.Time) error {
 	if unlock, err := lockStateFile(path); err == nil {
 		defer unlock()
 	}
-	st, _ := loadState(path)
-	if st.SnoozedUntil == nil {
-		st.SnoozedUntil = map[string]time.Time{}
+	st, err := loadState(path)
+	if err != nil {
+		return err
 	}
 	st.SnoozedUntil[snoozeKey(provider, window)] = until
 	return saveState(path, st)
@@ -273,9 +273,9 @@ func ClearSnooze(path, provider, window string) error {
 	if unlock, err := lockStateFile(path); err == nil {
 		defer unlock()
 	}
-	st, _ := loadState(path)
-	if st.SnoozedUntil == nil {
-		return nil
+	st, err := loadState(path)
+	if err != nil {
+		return err
 	}
 	delete(st.SnoozedUntil, snoozeKey(provider, window))
 	return saveState(path, st)
@@ -283,13 +283,7 @@ func ClearSnooze(path, provider, window string) error {
 
 func GetSnooze(path string) (map[string]time.Time, error) {
 	st, err := loadState(path)
-	if err != nil {
-		return map[string]time.Time{}, nil
-	}
-	if st.SnoozedUntil == nil {
-		return map[string]time.Time{}, nil
-	}
-	return st.SnoozedUntil, nil
+	return st.SnoozedUntil, err
 }
 
 func parsePercent(s string) (float64, bool) {
@@ -313,12 +307,13 @@ func computeAlertPriority(value float64) alertPriority {
 
 func loadState(path string) (alertState, error) {
 	b, err := os.ReadFile(path)
-	if err != nil {
-		return alertState{LastSent: map[string]time.Time{}, LastThreshold: map[string]float64{}, SnoozedUntil: map[string]time.Time{}}, err
-	}
 	var st alertState
-	if err := json.Unmarshal(b, &st); err != nil {
-		return alertState{LastSent: map[string]time.Time{}, LastThreshold: map[string]float64{}, SnoozedUntil: map[string]time.Time{}}, err
+	if err == nil {
+		if err := json.Unmarshal(b, &st); err != nil {
+			return alertState{}, fmt.Errorf("decode alert state %s: %w", path, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return alertState{}, err
 	}
 	if st.LastSent == nil {
 		st.LastSent = map[string]time.Time{}

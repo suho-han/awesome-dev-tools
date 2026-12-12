@@ -474,3 +474,42 @@ func TestThresholdForCanonicalizesAliases(t *testing.T) {
 		t.Errorf("thresholdFor(minimax) = %v, want 90", got)
 	}
 }
+
+func TestCorruptAlertStateIsPreserved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, []byte("{broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	_, getErr := GetSnooze(path)
+	for i, err := range []error{getErr, MaybeSendUsageAlerts(nil, UsageAlertConfig{Enabled: true, StatePath: path}, now), ClearSnooze(path, "codex", "5h"), SetSnooze(path, "codex", "5h", now)} {
+		if err == nil {
+			t.Errorf("operation %d ignored invalid state", i)
+		}
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "{broken" {
+		t.Fatalf("changed corrupt state: %s %v", b, err)
+	}
+}
+
+func TestPartialNotificationFailureOnlyRetriesFailedWindow(t *testing.T) {
+	old := notifyFn
+	t.Cleanup(func() { notifyFn = old })
+	calls := 0
+	notifyFn = func(title, message string) error {
+		calls++
+		if calls == 1 {
+			return fmt.Errorf("delivery failed")
+		}
+		return nil
+	}
+	cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json"), ThresholdPct: 80}
+	results := []usage.UsageResult{{Provider: "codex", Unit: "percent", Buckets: map[string]string{"5h": "91", "7d": "95"}}}
+	now := time.Now()
+	if err := MaybeSendUsageAlerts(results, cfg, now); err == nil || !strings.Contains(err.Error(), "delivery failed") || calls != 2 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+	if err := MaybeSendUsageAlerts(results, cfg, now.Add(time.Minute)); err != nil || calls != 3 {
+		t.Fatalf("retry calls=%d err=%v", calls, err)
+	}
+}
