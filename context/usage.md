@@ -61,7 +61,14 @@ The menubar uses the same check as the CLI: stable installs check stable release
 
 ## 2) `oct agent-update`
 
-Updates all supported agents.
+Updated: 2026-12-12
+
+Updates selected agents. At an installation prompt, Enter accepts the default.
+Closing stdin without an answer skips the missing tool, including in existing
+scheduled jobs. Use `--install-missing` to explicitly install missing tools.
+
+New and reconfigured schedules run `oct agent-update --skip-missing` on
+macOS, Linux and Windows. Existing schedules keep their saved command.
 
 Supported agents:
 - Claude Code (`@anthropic-ai/claude-code`)
