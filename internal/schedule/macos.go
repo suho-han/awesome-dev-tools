@@ -18,6 +18,7 @@ type launchAgentTemplateData struct {
 	Label                string
 	BinaryPath           string
 	Command              string
+	Args                 []string
 	Interval             string
 	Hour                 int
 	StartIntervalSeconds int
@@ -37,7 +38,8 @@ const plistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
     <key>ProgramArguments</key>
     <array>
         <string>{{xml .BinaryPath}}</string>
-        <string>{{xml .Command}}</string>
+        <string>{{xml .Command}}</string>{{range .Args}}
+        <string>{{xml .}}</string>{{end}}
     </array>
     {{if gt .StartIntervalSeconds 0}}
     <key>StartInterval</key>
@@ -105,6 +107,7 @@ func (m *MacOS) Enable(task Task, interval string, hour int) error {
 		Label:                launchAgentLabel(m.LabelPrefix, task),
 		BinaryPath:           binPath,
 		Command:              cfg.Command,
+		Args:                 cfg.Args,
 		Interval:             interval,
 		Hour:                 hour,
 		StartIntervalSeconds: startIntervalSeconds(interval),
@@ -143,7 +146,18 @@ func (m *MacOS) Disable(task Task) error {
 		return err
 	}
 	plistPath := launchAgentPath(home, m.LabelPrefix, task)
-	exec.Command("launchctl", "unload", plistPath).Run()
+	status, err := m.Status(task)
+	if err != nil {
+		return err
+	}
+	if status == "enabled" {
+		if out, err := exec.Command("launchctl", "unload", plistPath).CombinedOutput(); err != nil {
+			return fmt.Errorf("launchctl unload: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+		if err := verifyDisabled(m, task); err != nil {
+			return err
+		}
+	}
 	if err := os.Remove(plistPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}

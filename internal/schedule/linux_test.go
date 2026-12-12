@@ -49,7 +49,7 @@ func TestLinuxEnableWritesTaskSpecificCronEntryWithoutDuplicates(t *testing.T) {
 	if strings.Count(written, cronMarker(AgentUpdateTask)) != 1 {
 		t.Fatalf("expected exactly one managed entry, got %q", written)
 	}
-	if !strings.Contains(written, `'/tmp/oct-under-test' 'agent-update' >> '/tmp/test-home/.oct/logs/agent-update.log'`) {
+	if !strings.Contains(written, `'/tmp/oct-under-test' 'agent-update' '--skip-missing' >> '/tmp/test-home/.oct/logs/agent-update.log'`) {
 		t.Fatalf("expected current binary + task log path, got %q", written)
 	}
 	if !strings.Contains(written, "0 3 * * *") {
@@ -67,14 +67,17 @@ func TestLinuxDisableRemovesOnlySelectedTask(t *testing.T) {
 		linuxCrontabRemove = origRemove
 	})
 
+	var written string
 	linuxCrontabList = func() ([]byte, error) {
+		if written != "" {
+			return []byte(written), nil
+		}
 		return []byte(strings.Join([]string{
 			"0 3 * * * /tmp/oct agent-update >> /tmp/a.log 2>&1  # oct-managed:agent-update",
 			"0 9 * * * /tmp/oct session-refresh >> /tmp/s.log 2>&1  # oct-managed:session-refresh",
 			"",
 		}, "\n")), nil
 	}
-	var written string
 	linuxCrontabWrite = func(content string) error {
 		written = content
 		return nil
@@ -107,14 +110,17 @@ func TestLinuxDisableRemovesCrontabWhenLastManagedTaskDeleted(t *testing.T) {
 		linuxCrontabRemove = origRemove
 	})
 
+	removed := false
 	linuxCrontabList = func() ([]byte, error) {
+		if removed {
+			return nil, nil
+		}
 		return []byte("0 9 * * * /tmp/oct session-refresh >> /tmp/s.log 2>&1  # oct-managed:session-refresh\n"), nil
 	}
 	linuxCrontabWrite = func(content string) error {
 		t.Fatalf("did not expect rewrite when removing last entry")
 		return nil
 	}
-	removed := false
 	linuxCrontabRemove = func() error {
 		removed = true
 		return nil
@@ -156,7 +162,7 @@ func TestLinuxStatusTreatsMissingCrontabAsDisabled(t *testing.T) {
 	})
 
 	linuxCrontabList = func() ([]byte, error) {
-		return nil, errors.New("no crontab")
+		return exec.Command("sh", "-c", "echo no crontab >&2; exit 1").Output()
 	}
 
 	l := &Linux{}
@@ -196,6 +202,12 @@ func TestLinuxEnableAbortsWhenCrontabListFails(t *testing.T) {
 	l := &Linux{}
 	if err := l.Enable(AgentUpdateTask, "daily", 3); err == nil {
 		t.Fatalf("expected Enable to fail when crontab -l fails")
+	}
+	if _, err := l.Status(AgentUpdateTask); err == nil {
+		t.Fatal("status hid list failure")
+	}
+	if err := l.Disable(AgentUpdateTask); err == nil {
+		t.Fatal("disable hid list failure")
 	}
 	if writeCalled {
 		t.Fatalf("crontab must not be rewritten after a list failure")

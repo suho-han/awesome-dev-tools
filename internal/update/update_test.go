@@ -157,10 +157,21 @@ func TestDefaultConfirmInstallPrompt(t *testing.T) {
 	}
 }
 
-// TestConfirmMissingToolInstalls_PipedAnswersReachEveryPrompt pins the shared
-// prompt reader: with the old per-prompt bufio wrapper, the first prompt's
-// reader buffered the whole piped input and the second prompt saw EOF, whose
-// default answer is "yes" -- silently installing a tool the user declined.
+func TestInstallPromptDistinguishesEOFAndEnter(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  bool
+	}{
+		{"", false}, {"  ", false}, {"\n", true}, {"y", true}, {"yes\n", true}, {"n\n", false},
+	} {
+		got, err := defaultConfirmInstallPrompt(bufio.NewReader(strings.NewReader(tc.input)), io.Discard, Plan{})
+		if err != nil || got != tc.want {
+			t.Errorf("input %q: install=%v err=%v, want %v", tc.input, got, err, tc.want)
+		}
+	}
+}
+
+// A shared reader keeps the first prompt from swallowing the second answer.
 func TestConfirmMissingToolInstalls_PipedAnswersReachEveryPrompt(t *testing.T) {
 	origPrompt := confirmInstallPrompt
 	defer func() { confirmInstallPrompt = origPrompt }()
@@ -175,12 +186,12 @@ func TestConfirmMissingToolInstalls_PipedAnswersReachEveryPrompt(t *testing.T) {
 		{Tool: tools[1], Reason: "default fallback", InstallCommand: []string{"npm", "install", "-g", "@anthropic-ai/claude-code"}},
 	}
 
-	confirmed, _, err := confirmMissingToolInstalls(strings.NewReader("n\nn\n"), io.Discard, tools, plans, false, false, newEventEmitter(false, io.Discard))
+	confirmed, _, err := confirmMissingToolInstalls(strings.NewReader("n\ny\n"), io.Discard, tools, plans, false, false, newEventEmitter(false, io.Discard))
 	if err != nil {
 		t.Fatalf("confirmMissingToolInstalls() error = %v", err)
 	}
-	if len(confirmed) != 0 {
-		t.Fatalf("confirmed = %d tools, want 0 (both piped answers decline)", len(confirmed))
+	if len(confirmed) != 1 || confirmed[0].BinaryName != "claude" {
+		t.Fatalf("confirmed = %v, want only Claude", confirmed)
 	}
 }
 

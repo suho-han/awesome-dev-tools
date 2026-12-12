@@ -325,7 +325,9 @@ func defaultConfirmInstallPrompt(in *bufio.Reader, out io.Writer, plan Plan) (bo
 		return false, err
 	}
 	answer = strings.ToLower(strings.TrimSpace(answer))
-	return answer == "" || answer == "y" || answer == "yes", nil
+	// Enter accepts the default. A closed stdin (including older scheduled
+	// jobs) must never authorize installation without an answer.
+	return (answer == "" && err == nil) || answer == "y" || answer == "yes", nil
 }
 
 // missingManagerGuidance explains why an install cannot run when the

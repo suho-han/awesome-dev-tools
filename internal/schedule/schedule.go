@@ -36,6 +36,7 @@ type Scheduler interface {
 type taskConfig struct {
 	LabelSuffix string
 	Command     string
+	Args        []string
 	LogFile     string
 }
 
@@ -140,7 +141,7 @@ func FormatSchedule(interval string, hour int) string {
 func taskDetails(task Task) (taskConfig, error) {
 	switch task {
 	case AgentUpdateTask:
-		return taskConfig{LabelSuffix: "agent-update", Command: string(AgentUpdateTask), LogFile: "agent-update.log"}, nil
+		return taskConfig{LabelSuffix: "agent-update", Command: string(AgentUpdateTask), Args: []string{"--skip-missing"}, LogFile: "agent-update.log"}, nil
 	case SessionRefreshTask:
 		return taskConfig{LabelSuffix: "session-refresh", Command: string(SessionRefreshTask), LogFile: "session-refresh.log"}, nil
 	default:
@@ -156,4 +157,15 @@ func resolveBinaryPath() string {
 		return binPath
 	}
 	return "oct"
+}
+
+func verifyDisabled(s Scheduler, task Task) error {
+	status, err := s.Status(task)
+	if err != nil {
+		return fmt.Errorf("verify schedule removal: %w", err)
+	}
+	if status != "disabled" {
+		return fmt.Errorf("schedule for %s is still %s", task, status)
+	}
+	return nil
 }

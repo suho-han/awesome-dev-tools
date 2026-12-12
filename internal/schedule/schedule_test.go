@@ -149,6 +149,29 @@ func TestValidateScheduleTimingNormalizesAndRejectsInvalidHour(t *testing.T) {
 	}
 }
 
+func TestScheduledInstallPolicy(t *testing.T) {
+	for _, task := range []Task{AgentUpdateTask, SessionRefreshTask} {
+		cfg, err := taskDetails(task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `"oct.exe" ` + string(task)
+		if task == AgentUpdateTask {
+			want += " --skip-missing"
+		}
+		if got := windowsTaskCommand("oct.exe", cfg.Command, cfg.Args...); got != want {
+			t.Errorf("Windows command = %q, want %q", got, want)
+		}
+		var buf bytes.Buffer
+		if err := renderLaunchAgentPlist(&buf, launchAgentTemplateData{Command: cfg.Command, Args: cfg.Args}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(buf.String(), "<string>--skip-missing</string>") != (task == AgentUpdateTask) {
+			t.Errorf("unexpected arguments for %s: %s", task, buf.String())
+		}
+	}
+}
+
 func TestWindowsTaskCommandQuotesExecutablePath(t *testing.T) {
 	got := windowsTaskCommand(`C:\Program Files\oct\oct.exe`, "session-refresh")
 	want := `"C:\Program Files\oct\oct.exe" session-refresh`
