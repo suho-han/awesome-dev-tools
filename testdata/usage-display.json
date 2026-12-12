@@ -1,0 +1,16 @@
+{
+  "summary": {"total": 2, "ok": 2, "warn": 0, "error": 0},
+  "results": [
+    {"provider": "codex", "status": "ok", "unit": "percent", "used": "40.0",
+     "buckets": {"5h": "40.0", "7d": "75.0"}},
+    {"provider": "claude-code", "status": "ok", "unit": "percent", "used": "1.0",
+     "buckets": {"5h": "1.0", "7d": "0.0", "7d:Fable": "12.5"}}
+  ],
+  "expected": {
+    "title": "X-25% C-99%",
+    "metrics": [
+      ["5h 60.0%", "7d 25.0%"],
+      ["5h 99.0%", "7d 100.0%", "Fable 87.5%"]
+    ]
+  }
+}
