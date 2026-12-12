@@ -249,7 +249,7 @@ func skipReleaseAttestation(reason string) error {
 	if os.Getenv("OCT_UPDATE_REQUIRE_ATTESTATION") == "1" {
 		return fmt.Errorf("attestation verification required (OCT_UPDATE_REQUIRE_ATTESTATION=1) but unavailable: %s", reason)
 	}
-	fmt.Fprintf(os.Stderr, "warning: skipping artifact attestation verification (%s)\n", reason)
+	fmt.Fprintf(os.Stderr, "warning: skipping artifact attestation verification (%s); continuing with SHA-256 checksum verification only\n", reason)
 	return nil
 }
 
@@ -414,5 +414,68 @@ func replaceExecutable(src, target string) error {
 	if err := os.Chmod(tmpName, info.Mode().Perm()&0o755|0o500); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, target)
+	return swapExecutable(tmpName, target)
+}
+
+var (
+	// Seams so tests can drive the Windows swap path on any host.
+	replaceExecutableGOOS = runtime.GOOS
+	renameFile            = os.Rename
+)
+
+// staleExecutableSuffix marks a previous oct image moved aside by
+// swapExecutable; cleanupStaleExecutables deletes them on a later run.
+const staleExecutableSuffix = ".old-"
+
+// swapExecutable moves the fully written tmp into place. On Unix a rename
+// over the running binary is atomic and leaves the running inode intact.
+// Windows refuses to overwrite or delete a running .exe ("Access is
+// denied") but does allow renaming it, so there the running image is moved
+// aside first and the new one renamed into the freed path.
+func swapExecutable(tmp, target string) error {
+	err := renameFile(tmp, target)
+	if err == nil || replaceExecutableGOOS != "windows" {
+		return err
+	}
+	cleanupStaleExecutables(target)
+	// Unique per attempt: an older aside copy may still be locked by another
+	// running oct process (monitor, statusline, schedule).
+	old := fmt.Sprintf("%s%s%d", target, staleExecutableSuffix, time.Now().UnixNano())
+	if moveErr := renameFile(target, old); moveErr != nil {
+		return fmt.Errorf("replace %s: %w (moving the running executable aside also failed: %v)", target, err, moveErr)
+	}
+	if err := renameFile(tmp, target); err != nil {
+		if restoreErr := renameFile(old, target); restoreErr != nil {
+			return fmt.Errorf("replace %s: %w (restoring the previous executable from %s also failed: %v)", target, err, old, restoreErr)
+		}
+		return err
+	}
+	// Best effort: this fails while the old image is still running and is
+	// retried by cleanupStaleExecutables on the next run.
+	_ = os.Remove(old)
+	return nil
+}
+
+// cleanupStaleExecutables best-effort removes images left beside target by
+// an earlier Windows self-update. Entries still locked by a running process
+// are skipped silently.
+func cleanupStaleExecutables(target string) {
+	matches, err := filepath.Glob(target + staleExecutableSuffix + "*")
+	if err != nil {
+		return
+	}
+	for _, path := range matches {
+		_ = os.Remove(path)
+	}
+}
+
+// cleanupStaleSelfUpdateArtifacts is called once per run on Windows so a
+// previous update's aside copy does not linger until the next update.
+func cleanupStaleSelfUpdateArtifacts() {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	if target, err := currentExecutablePath(); err == nil {
+		cleanupStaleExecutables(target)
+	}
 }

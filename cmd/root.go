@@ -68,6 +68,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 // is silenced; runCLI prints the returned error).
 func Execute() {
 	reorderRootCommands()
+	cleanupStaleSelfUpdateArtifacts()
 	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
 }
 
