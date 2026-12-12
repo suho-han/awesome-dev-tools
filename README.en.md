@@ -203,25 +203,25 @@ oct session-refresh --dry-run                                       # manual pro
 
 ## 🤖 Supported AI Agents (update targets)
 
-- **Claude Code** (`@anthropic-ai/claude-code`)
-- **Command Code** (`command-code`, binary: `commandcode` / `cmd`)
-- **OpenAI Codex** (`@openai/codex`)
-- **Antigravity CLI** (official installer, binary: `agy`)
-- **GitHub Copilot** (`@github/copilot`)
-- **Cursor CLI** (official `agent` install flow via `cursor.com/install`)
-- **OpenCode** (`opencode-ai`)
-- **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
-- **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
-- **MiniMax** (`mmx-cli`, binary: `mmx`) — (experimental)
+- <img src="docs/images/logos/claude-code.svg" width="18" height="18" alt=""> **Claude Code** (`@anthropic-ai/claude-code`)
+- <img src="docs/images/logos/commandcode.svg" width="18" height="18" alt=""> **Command Code** (`command-code`, binary: `commandcode` / `cmd`)
+- <img src="docs/images/logos/codex.svg" width="18" height="18" alt=""> **OpenAI Codex** (`@openai/codex`)
+- <img src="docs/images/logos/antigravity.svg" width="18" height="18" alt=""> **Antigravity CLI** (official installer, binary: `agy`)
+- <img src="docs/images/logos/copilot.svg" width="18" height="18" alt=""> **GitHub Copilot** (`@github/copilot`)
+- <img src="docs/images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (official `agent` install flow via `cursor.com/install`)
+- <img src="docs/images/logos/opencode.svg" width="18" height="18" alt=""> **OpenCode** (`opencode-ai`)
+- <img src="docs/images/logos/kimi.svg" width="18" height="18" alt=""> **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
+- <img src="docs/images/logos/qwen.svg" width="18" height="18" alt=""> **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
+- <img src="docs/images/logos/minimax.svg" width="18" height="18" alt=""> **MiniMax** (`mmx-cli`, binary: `mmx`) — (experimental)
 
 ### 👀 Standalone usage providers (usage-only, no CLI managed)
 
 These are plan/account services with no installable CLI; `oct usage` reports them only when listed in `agent_order` or `enabled_tools` (e.g. `oct config set tools zai`).
 
-- **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, or an OpenCode `zai-coding-plan` login — (experimental)
-- **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
-- **OpenRouter** — `OPENROUTER_API_KEY`
-- **Grok (xAI SuperGrok)** — `grok login` credential or `GROK_OAUTH_TOKEN` — (experimental)
+- <img src="docs/images/logos/zai.svg" width="18" height="18" alt=""> **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, or an OpenCode `zai-coding-plan` login — (experimental)
+- <img src="docs/images/logos/deepseek.svg" width="18" height="18" alt=""> **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
+- <img src="docs/images/logos/openrouter.svg" width="18" height="18" alt=""> **OpenRouter** — `OPENROUTER_API_KEY`
+- <img src="docs/images/logos/grok.svg" width="18" height="18" alt=""> **Grok (xAI SuperGrok)** — `grok login` credential or `GROK_OAUTH_TOKEN` — (experimental)
 
 `(experimental)` marks usage integrations whose live API responses have not been verified against a real subscription yet (verified live: Codex, Claude, Command Code, OpenCode, Antigravity, OpenRouter).
 
