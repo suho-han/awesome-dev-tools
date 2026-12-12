@@ -15,6 +15,8 @@ keeps the flat backlog.
   display tests with full Xcode
 - improve Cursor/OpenCode usage visibility (plan/reset timing)
 - extend monitor snapshot consumers (tray/widget UI)
+- retake the README menubar screenshots (`docs/images/`) from the next stable
+  release on `main`; they currently show a provisional `v0.1.12` label
 
 ## Future usage-provider candidates (researched 2026-09-12)
 
