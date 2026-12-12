@@ -12,6 +12,11 @@ oct is a single Go binary that pulls scattered AI coding tool management into on
 - 📊 **Watch every quota plan** — collects 14 providers' subscription quotas into one table / JSON / macOS menubar
 - ⏰ **Schedule the maintenance** — register updates and session probes with launchd / cron / SchTasks, with threshold-based OS alerts
 
+<p align="center">
+  <img src="docs/images/menubar-popover.png" alt="oct menubar popover showing remaining quota per provider" width="440">
+  <br><sub>macOS menubar popover — remaining quota and time to reset per provider (sample data)</sub>
+</p>
+
 ## 💡 Why oct
 
 Usage tools can't update; updaters can't show usage. oct's core bet is combining both in one binary.
@@ -29,10 +34,10 @@ Usage tools can't update; updaters can't show usage. oct's core bet is combining
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | sh
 ```
 
-The installer downloads the matching release binary, verifies it when the release checksum entry is present, and installs `oct` to `~/.local/bin` by default. When run from a terminal it opens `oct config` immediately after installing; once configuration finishes it auto-launches the macOS menubar helper and prints `oct -h` as a quick reference. If `~/.local/bin` is not already on PATH, the installer appends a marker-commented (`# added by one-click-ai-tools installer`) PATH export to the login shell's rc file (`~/.zshrc` for zsh, `~/.bash_profile` for bash on macOS); reruns do not duplicate it.
+Installs the matching release binary to `~/.local/bin/oct` after checksum verification. From a terminal it then runs `oct config` → the menubar helper (macOS) → `oct -h`, and adds `~/.local/bin` to your shell rc file once if it is not on PATH.
 
 <details>
-<summary><b>🔧 Install options — pinned version · custom path · skip config/PATH/menubar</b></summary>
+<summary><b>🔧 Install options — pinned version · custom path · reinstall</b></summary>
 
 ```bash
 # Install a specific version
@@ -41,17 +46,9 @@ curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/sc
 # Install somewhere else
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_DIR=/usr/local/bin sh
 
-# Skip post-install configuration
-curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_RUN_CONFIG=0 sh
-
-# Skip automatic PATH registration (leaves shell config files untouched)
-curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_SKIP_PATH=1 sh
-
-# Skip menubar auto-launch
-curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_RUN_MENUBAR=0 sh
-
 # Remove an existing install (before reinstalling)
 rm -f ~/.local/bin/oct ~/.local/bin/OctMenubarApp
+rm -rf ~/.local/bin/OctMenubarApp.app
 ```
 
 </details>
@@ -64,7 +61,7 @@ brew install suho-han/tap/oct
 
 The formula tracks the latest stable GitHub Release; prereleases stay on the install.sh channel.
 
-### ⏱️ First five minutes
+### ⏱️ Get started quickly
 
 ```bash
 # 1. Pick your tools/providers (interactive)
@@ -77,32 +74,27 @@ oct agent-update
 # 3. See all quota plans at once
 oct usage            # human-readable table
 oct usage --json     # for scripts/pipes
+
+# 4. Keep it in the macOS menu bar
+oct menubar
 ```
-
-### Usage analytics and opt-out
-
-Release builds enable usage analytics by default. They send command names, execution source (CLI, menubar, or noninteractive), version, OS, device family, outcome, duration, explicitly selected providers, and a random installation ID. Return visits are counted by installation, so this is **pseudonymous analytics, not complete anonymity**. Prompts, credentials, accounts, arguments and flag values, error text, quota or cost data, and file paths are not sent. Periodic menubar checks and background polling are excluded.
-
-To stop future collection, run `oct config set telemetry-enabled false`, or turn off **Share usage analytics** under menubar Settings → General and press **Save**. `DO_NOT_TRACK=1` or `OCT_TELEMETRY_ENABLED=false` also disables collection temporarily. Opting out does not delete previously stored records or the local installation ID at `~/.oct/telemetry/installation-id`; deleting that file creates a new ID on the next enabled run. Analytics records are retained for 90 days. IP addresses are not stored in analytics records or used for location inference, though network operators can observe the sending IP in transit.
-
-Menubar **Settings → About → Project → Feedback** sends your text and the receipt time only when you click **Send feedback**. Submissions are not linked to installation IDs or accounts and are retained for 90 days. Feedback is separate from usage analytics opt-out; failed submissions are not retried automatically. Do not include passwords, API keys, or personal information.
-
 
 ## 🗺️ Command map
 
 | Step | Command | What it does |
 | --- | --- | --- |
-| ⚙️ Setup | `oct config` | pick tools/providers and usage display settings (interactive; notifications are separate) |
-| 🔄 Update | `oct agent-update` | update every installed AI CLI (`--dry-run --explain` to preview) |
-| 📊 Watch | `oct usage` | one-shot quota snapshot (`--json`, `--compact`, `--format waybar/polybar/swiftbar`, `--notify`) |
-| 📊 Watch | `oct monitor` | always-on refreshing screen (`--interval`, `--once`, sort/filter) |
-| 📊 Watch | `oct menubar` | persistent macOS menu bar display |
-| 🔔 Alert | `oct alert` | bare command opens arrow/key-based interactive alert setup; supports `config`, provider thresholds, `test`, and `snooze` |
-| ⏰ Schedule | `oct schedule` | register agent-update / session-refresh with the OS scheduler |
-| ⏰ Schedule | `oct session-refresh` | probe session/auth state without sending prompts (`--dry-run`) |
-| 🩺 Diagnostics | `oct doctor` | shell PATH / bootstrap diagnostics; `credentials` reports each provider's credential source |
-| 🩺 Diagnostics | `oct update` | update oct itself |
-| 🧪 Development | `oct release-doctor` | one compact release preflight report |
+| ⚙️&nbsp;Setup | `oct config` | pick tools/providers and usage display settings (interactive; notifications are separate) |
+| 🔄&nbsp;Update | `oct agent-update` | update every installed AI CLI (`--dry-run --explain` to preview) |
+| 📊&nbsp;Watch | `oct usage` | one-shot quota snapshot (`--json`, `--compact`, `--format waybar/polybar/swiftbar`, `--notify`) |
+| 📊&nbsp;Watch | `oct statusline` | paste-ready snippets for waybar/polybar/SwiftBar/xbar/zsh (`config`) and plugin install (`install`) |
+| 📊&nbsp;Watch | `oct monitor` | always-on refreshing screen (`--interval`, `--once`, sort/filter) |
+| 📊&nbsp;Watch | `oct menubar` | persistent macOS menu bar display |
+| 🔔&nbsp;Alert | `oct alert` | bare command opens arrow/key-based interactive alert setup; supports `config`, provider thresholds, `test`, and `snooze` |
+| ⏰&nbsp;Schedule | `oct schedule` | register agent-update / session-refresh with the OS scheduler |
+| ⏰&nbsp;Schedule | `oct session-refresh` | probe session/auth state without sending prompts (`--dry-run`) |
+| 🩺&nbsp;Diagnostics | `oct doctor` | shell PATH / bootstrap diagnostics; `credentials` reports each provider's credential source |
+| 🩺&nbsp;Diagnostics | `oct update` | update oct itself |
+| 🧪&nbsp;Development | `oct release-doctor` | one compact release preflight report |
 
 `oct --help` groups commands by frequency of use (Core / Configuration & Scheduling / Update & Maintenance).
 
@@ -124,8 +116,16 @@ oct usage --json                 # JSON output
 oct usage --notify               # send alerts per threshold/cooldown rules
 ```
 
-Script authors: the `--json` output shape is a documented stable contract —
-see [docs/usage-json-schema.md](docs/usage-json-schema.md).
+`oct usage` computes burn rate and `ETA` from the last six hours of samples. The `--json` output shape is a documented stable contract: see [docs/usage-json-schema.md](docs/usage-json-schema.md).
+
+<details>
+<summary><b>🗂️ Usage history and fetch timeout</b></summary>
+
+Live results are appended to `~/.oct/state/usage-history.jsonl` and kept for 30 days / 20,000 lines. Disable recording with `--no-history` or `OCT_USAGE_HISTORY=0`.
+
+The overall fetch deadline of `oct usage --json` (15s by default) is tunable via the `OCT_USAGE_FETCH_TIMEOUT` environment variable (e.g. `OCT_USAGE_FETCH_TIMEOUT=8s oct usage`). It is clamped to the 5–18s range, so a partial result always arrives within the menubar helper's 20s process timeout.
+
+</details>
 
 <details>
 <summary><b>🖥️ Statusbar integration — waybar / polybar / swiftbar (for script authors)</b></summary>
@@ -138,7 +138,23 @@ oct usage --format polybar       # one line for a polybar custom script (%{F#...
 oct usage --format swiftbar      # SwiftBar plugin protocol (title + dropdown menu)
 oct usage --format waybar --from-snapshot   # render the last oct monitor snapshot instead of fetching live
 oct statusline config            # no argument: opens a target picker (same for `install`)
+oct statusline config zsh        # zsh integration (cached completion + optional prompt segment)
+oct statusline install zsh       # install oct.plugin.zsh for Oh My Zsh (0644, --dir/--force)
+oct completion <bash|zsh|fish>   # print a shell completion script
 ```
+
+Oh My Zsh setup:
+
+```bash
+oct statusline install zsh                        # writes $ZSH_CUSTOM/plugins/oct/oct.plugin.zsh
+# ~/.zshrc: plugins+=(oct)
+# ~/.zshrc before oh-my-zsh loads: export OCT_PROMPT=1   # optional prompt segment
+# manual fallback: oct statusline config zsh > $ZSH_CUSTOM/plugins/oct/oct.plugin.zsh
+```
+
+When Oh My Zsh is not detected, `install zsh` refuses and asks for `--dir`
+(e.g. `--dir ~/.config/oct/zsh`); `oct statusline config zsh` always prints the
+snippet for manual installs.
 
 `--from-snapshot` reads `~/.oct/state/usage-latest.json` (written every
 `oct monitor` cycle), so a statusbar can re-run oct on a short poll interval
@@ -187,25 +203,25 @@ oct session-refresh --dry-run                                       # manual pro
 
 ## 🤖 Supported AI Agents (update targets)
 
-- **Claude Code** (`@anthropic-ai/claude-code`)
-- **Command Code** (`command-code`, binary: `commandcode` / `cmd`)
-- **OpenAI Codex** (`@openai/codex`)
-- **Antigravity CLI** (official installer, binary: `agy`)
-- **GitHub Copilot** (`@github/copilot`)
-- **Cursor CLI** (official `agent` install flow via `cursor.com/install`)
-- **OpenCode** (`opencode-ai`)
-- **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
-- **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
-- **MiniMax** (`mmx-cli`, binary: `mmx`) — (experimental)
+- <img src="docs/images/logos/claude-code.svg" width="18" height="18" alt=""> **Claude Code** (`@anthropic-ai/claude-code`)
+- <img src="docs/images/logos/commandcode.svg" width="18" height="18" alt=""> **Command Code** (`command-code`, binary: `commandcode` / `cmd`)
+- <img src="docs/images/logos/codex.svg" width="18" height="18" alt=""> **OpenAI Codex** (`@openai/codex`)
+- <img src="docs/images/logos/antigravity.svg" width="18" height="18" alt=""> **Antigravity CLI** (official installer, binary: `agy`)
+- <img src="docs/images/logos/copilot.svg" width="18" height="18" alt=""> **GitHub Copilot** (`@github/copilot`)
+- <img src="docs/images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (official `agent` install flow via `cursor.com/install`)
+- <img src="docs/images/logos/opencode.svg" width="18" height="18" alt=""> **OpenCode** (`opencode-ai`)
+- <img src="docs/images/logos/kimi.svg" width="18" height="18" alt=""> **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
+- <img src="docs/images/logos/qwen.svg" width="18" height="18" alt=""> **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
+- <img src="docs/images/logos/minimax.svg" width="18" height="18" alt=""> **MiniMax** (`mmx-cli`, binary: `mmx`) — (experimental)
 
 ### 👀 Standalone usage providers (usage-only, no CLI managed)
 
 These are plan/account services with no installable CLI; `oct usage` reports them only when listed in `agent_order` or `enabled_tools` (e.g. `oct config set tools zai`).
 
-- **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, or an OpenCode `zai-coding-plan` login — (experimental)
-- **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
-- **OpenRouter** — `OPENROUTER_API_KEY`
-- **Grok (xAI SuperGrok)** — `grok login` credential or `GROK_OAUTH_TOKEN` — (experimental)
+- <img src="docs/images/logos/zai.svg" width="18" height="18" alt=""> **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, or an OpenCode `zai-coding-plan` login — (experimental)
+- <img src="docs/images/logos/deepseek.svg" width="18" height="18" alt=""> **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
+- <img src="docs/images/logos/openrouter.svg" width="18" height="18" alt=""> **OpenRouter** — `OPENROUTER_API_KEY`
+- <img src="docs/images/logos/grok.svg" width="18" height="18" alt=""> **Grok (xAI SuperGrok)** — `grok login` credential or `GROK_OAUTH_TOKEN` — (experimental)
 
 `(experimental)` marks usage integrations whose live API responses have not been verified against a real subscription yet (verified live: Codex, Claude, Command Code, OpenCode, Antigravity, OpenRouter).
 
@@ -231,9 +247,16 @@ oct config account list                                 # show registered accoun
 oct config account remove codex work                    # unregister an account
 ```
 
+On SSH or remote hosts where a browser login callback cannot reach the machine, use `oct config --device-auth` for device-code login. Registered accounts appear as their own rows (such as `codex:work`) in the `oct usage` table and can be alert targets.
+
+<details>
+<summary><b>🔐 Codex login method and account rows</b></summary>
+
 When you add a Codex account, oct lets you pick browser login (the default, `codex login`) or device auth (`codex login --device-auth`). On SSH or remote hosts where a browser callback cannot reach the machine, run `oct config --device-auth` to skip that prompt and use `codex login --device-auth`: enter the printed code on another device. The same flag applies to Reconnect, and `oct config account add` is unchanged — its hint names the command matching the method you chose.
 
 Once registered, rows like `codex:work` or `kimi:personal` appear directly under the provider row in the `oct usage` table, and compact/statusline tokens get the alias's initial appended (`XW`, `KP`). Account rows show whenever their base row is shown, and they work as alert targets too — e.g. `oct alert config set-provider-threshold ... --provider codex:work`.
+
+</details>
 
 ## 🍎 Menubar helper (macOS)
 
@@ -243,21 +266,25 @@ macOS release tarballs bundle the Swift menubar helper: the install script and `
 oct menubar                # run the menu bar app
 oct menubar doctor         # inspect helper resolution / launch mode
 oct menubar build-helper   # build the Swift helper
-oct menubar install-helper # install to ~/.local/bin/OctMenubarApp
+oct menubar install-helper # install to ~/.local/bin/OctMenubarApp.app
 ```
 
+<table>
+  <tr>
+    <td><img src="docs/images/settings-providers.png" alt="Settings — Providers" width="400"></td>
+    <td><img src="docs/images/settings-display.png" alt="Settings — Display" width="400"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-alerts.png" alt="Settings — Alerts" width="400"></td>
+    <td><img src="docs/images/settings-automation.png" alt="Settings — Automation" width="400"></td>
+  </tr>
+</table>
+<p align="center"><sub>Menubar Settings — Providers · Display · Alerts · Automation tabs (sample data)</sub></p>
+
 <details>
-<summary><b>⚙️ Settings screen scope and fetch timeout</b></summary>
+<summary><b>⚙️ Settings window overview</b></summary>
 
-The menubar Settings window has Providers (selection and updates), Display (appearance and usage), Alerts (global rules), Automation (session refresh and launch at login), and About (app details, version, update checks, and project links) tabs. Edits persist when switching tabs and are saved with the pinned Save changes button. The Terminal command-launching Tools tab is gone; run those commands directly with the `oct` CLI. Alerts exposes only safe global settings; use `oct alert config ...` and `oct alert snooze ...` for provider-specific thresholds or snooze controls.
-
-While the initial configuration loads, a progress indicator appears in the center of the Settings window. After loading, the success message fades out after five seconds; errors remain visible.
-
-Alert threshold sliders select 5% steps from 5% through 95%, then 99%. Select "Use the same threshold for 5h, 7d, and 1m" to apply one Alert threshold to all three windows; deselect it to edit only the three window-specific sliders. The checkbox choice persists across launches, but resets if an external configuration introduces divergent window values.
-
-About shows the running menubar app version and links to the GitHub repository and sponsorship page. "Automatically check for updates" checks the same release channel as the CLI (stable or beta) every five minutes. With "Automatically install updates" off, use the update button to install an available release.
-
-The overall fetch deadline of `oct usage --json` (15s by default) is tunable via the `OCT_USAGE_FETCH_TIMEOUT` environment variable (e.g. `OCT_USAGE_FETCH_TIMEOUT=8s oct usage`). It is clamped to the 5–18s range, so a partial result always arrives within the menubar helper's 20s process timeout.
+Settings has Providers (selection and updates), Display (appearance and usage), Alerts (global rules), Automation (session refresh, launch at login, usage analytics), and About (version, update checks, project links) tabs; save edits with the pinned **Save changes** button. Alerts covers only global settings, so use `oct alert config ...` / `oct alert snooze ...` for provider-specific thresholds and snooze. See [docs/menubar-settings.md](docs/menubar-settings.md) for per-tab details.
 
 </details>
 
@@ -295,3 +322,18 @@ The built-in support matrix is regression-tested in `internal/update/manager_tes
 ## 📄 License
 
 MIT © Suho Han
+
+## 📈 Usage analytics and opt-out
+
+Release builds enable **pseudonymous usage analytics** by default: command names, execution source, version, OS, outcome, and a random installation ID. Prompts, credentials, accounts, arguments, quota data, and file paths are never sent. To opt out, run `oct config set telemetry-enabled false`, or turn off **Share usage analytics** under menubar Settings → Automation → General and press **Save**.
+
+<details>
+<summary><b>🔍 Collected fields, retention, and feedback</b></summary>
+
+Release builds enable usage analytics by default. They send command names, execution source (CLI, menubar, or noninteractive), version, OS, device family, outcome, duration, explicitly selected providers, and a random installation ID. Return visits are counted by installation, so this is **pseudonymous analytics, not complete anonymity**. Prompts, credentials, accounts, arguments and flag values, error text, quota or cost data, and file paths are not sent. Periodic menubar checks and background polling are excluded.
+
+`DO_NOT_TRACK=1` or `OCT_TELEMETRY_ENABLED=false` also disables collection temporarily. Opting out does not delete previously stored records or the local installation ID at `~/.oct/telemetry/installation-id`; deleting that file creates a new ID on the next enabled run. Analytics records are retained for 90 days. IP addresses are not stored in analytics records or used for location inference, though network operators can observe the sending IP in transit.
+
+Menubar **Settings → About → Project → Feedback** sends your text and the receipt time only when you click **Send feedback**. Submissions are not linked to installation IDs or accounts and are retained for 90 days. Feedback is separate from usage analytics opt-out; failed submissions are not retried automatically. Do not include passwords, API keys, or personal information.
+
+</details>

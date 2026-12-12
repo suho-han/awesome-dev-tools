@@ -44,10 +44,9 @@ func formatUSD(v float64) string {
 	return strconv.FormatFloat(v, 'f', 2, 64)
 }
 
-// describeOpenRouterCredential probes the single OpenRouter source: the
-// OPENROUTER_API_KEY env var.
+// describeOpenRouterCredential probes oct config, then OPENROUTER_API_KEY.
 func describeOpenRouterCredential() CredentialStatus {
-	status := credentialStatus([]CredentialSource{{
+	status := credentialStatus([]CredentialSource{providerConfigSource("openrouter"), {
 		Kind:     CredentialKindEnv,
 		Location: "OPENROUTER_API_KEY",
 		Found:    credentialEnvFound("OPENROUTER_API_KEY"),
@@ -69,7 +68,7 @@ func FetchOpenRouterUsage(ctx context.Context) UsageResult {
 		Message:  "No data: OPENROUTER_API_KEY not set",
 	}
 
-	apiKey := os.Getenv("OPENROUTER_API_KEY")
+	apiKey, source := resolveSimpleProviderKey("openrouter", "OPENROUTER_API_KEY")
 	if apiKey == "" {
 		return result
 	}
@@ -78,7 +77,7 @@ func FetchOpenRouterUsage(ctx context.Context) UsageResult {
 	if endpoint == "" {
 		endpoint = openRouterKeyEndpoint
 	}
-	result.SourceDetail = "auth_source=env:OPENROUTER_API_KEY"
+	result.SourceDetail = "auth_source=" + source
 
 	resp, err := fetchOpenRouterKey(ctx, endpoint, apiKey)
 	if err != nil {
@@ -86,7 +85,7 @@ func FetchOpenRouterUsage(ctx context.Context) UsageResult {
 		result.Used = "n/a"
 		result.Message = fmt.Sprintf("API error: %v", err)
 		if osDebugEnabled() {
-			result.SourceDetail = fmt.Sprintf("auth_source=env:OPENROUTER_API_KEY endpoint=%s", endpoint)
+			result.SourceDetail = fmt.Sprintf("auth_source=%s endpoint=%s", source, endpoint)
 		}
 		return result
 	}
@@ -112,7 +111,7 @@ func FetchOpenRouterUsage(ctx context.Context) UsageResult {
 		result.Message += fmt.Sprintf(" (%s remaining)", formatUSD(*data.LimitRemaining))
 	}
 	if osDebugEnabled() {
-		result.SourceDetail = fmt.Sprintf("auth_source=env:OPENROUTER_API_KEY endpoint=%s", endpoint)
+		result.SourceDetail = fmt.Sprintf("auth_source=%s endpoint=%s", source, endpoint)
 	}
 
 	return result

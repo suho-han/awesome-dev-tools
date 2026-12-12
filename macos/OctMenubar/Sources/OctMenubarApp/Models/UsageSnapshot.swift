@@ -59,6 +59,9 @@ struct ProviderCard: Equatable, Identifiable {
     /// the provider has no such concept — drives the "( 🎁 N )" badge.
     let resetCredits: Int?
     let resetCreditTarget: String?
+    let resetCreditDetails: [ResetCreditDetail]
+    let resetCreditsCachedAt: Date?
+    let authRequired: Bool
     let message: String?
 
     init(
@@ -68,6 +71,9 @@ struct ProviderCard: Equatable, Identifiable {
         metrics: [UsageMetric],
         resetCredits: Int? = nil,
         resetCreditTarget: String? = nil,
+        resetCreditDetails: [ResetCreditDetail] = [],
+        resetCreditsCachedAt: Date? = nil,
+        authRequired: Bool = false,
         message: String?
     ) {
         self.id = name
@@ -77,7 +83,21 @@ struct ProviderCard: Equatable, Identifiable {
         self.metrics = metrics
         self.resetCredits = resetCredits
         self.resetCreditTarget = resetCreditTarget
+        self.resetCreditDetails = resetCreditDetails
+        self.resetCreditsCachedAt = resetCreditsCachedAt
+        self.authRequired = authRequired
         self.message = message
+    }
+
+    var resetCreditBadgeLabel: String? {
+        if let resetCredits {
+            return resetCreditsCachedAt == nil ? "\(resetCredits)" : "~\(resetCredits)"
+        }
+        return name == "claude-code" && !authRequired && status != .loading ? "?" : nil
+    }
+
+    var resetCreditCacheNotice: String? {
+        resetCreditsCachedAt.map { "Last checked: \($0.formatted(date: .abbreviated, time: .shortened))" }
     }
 
     var compactLabel: String {
@@ -111,8 +131,19 @@ struct ProviderCard: Equatable, Identifiable {
     // rounded compact percentage -- it must NOT re-invert used/remaining, or
     // "remaining" mode would double-invert back to a used value while still
     // labeled "remaining" (the exact bug this file fixes).
+    // compactMetric is the one pill the status-item title summarizes. Codex
+    // prefers its weekly window, mirroring internal/usage compactUsageMetric
+    // (labels 7d, 5h for codex), while the popover card shows every window.
+    var compactMetric: UsageMetric? {
+        let provider = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if provider.contains("codex"), let weekly = metrics.first(where: { $0.label == "7d" }) {
+            return weekly
+        }
+        return metrics.first
+    }
+
     var compactMetricValue: String {
-        guard let metric = metrics.first else {
+        guard let metric = compactMetric else {
             return "?"
         }
         if let percent = metric.percent {
@@ -129,7 +160,7 @@ struct ProviderCard: Equatable, Identifiable {
     }
 
     var compactAccessibilityLabel: String {
-        guard let metric = metrics.first else {
+        guard let metric = compactMetric else {
             return "\(name) usage unavailable"
         }
         return "\(name) \(metric.label) \(metric.value)"
@@ -245,13 +276,15 @@ struct UsageResponse: Decodable, Equatable {
         let plan: String?
         let status: String
         let used: String
+        let authRequired: Bool
         let unit: String
         let buckets: [String: String]?
         let bucketResets: [String: String]?
-        /// Unused rate-limit reset credits (Codex "rate_limit_reset_credits"
-        /// on wham/usage); nil when the provider does not report the concept.
+        /// Unused rate-limit reset credits; nil when unavailable.
         let resetCredits: Int?
         let resetCreditTarget: String?
+        let resetCreditDetails: [ResetCreditDetail]
+        let resetCreditsCachedAt: String?
         let message: String?
 
         init(from decoder: Decoder) throws {
@@ -264,12 +297,15 @@ struct UsageResponse: Decodable, Equatable {
             provider = try container.decode(String.self, forKey: .provider)
             plan = try container.decodeIfPresent(String.self, forKey: .plan)
             status = try container.decodeIfPresent(String.self, forKey: .status) ?? ""
+            authRequired = try container.decodeIfPresent(Bool.self, forKey: .authRequired) ?? false
             used = try container.decodeIfPresent(String.self, forKey: .used) ?? "n/a"
             unit = try container.decodeIfPresent(String.self, forKey: .unit) ?? ""
             buckets = try container.decodeIfPresent([String: String].self, forKey: .buckets)
             bucketResets = try container.decodeIfPresent([String: String].self, forKey: .bucketResets)
             resetCredits = try container.decodeIfPresent(Int.self, forKey: .resetCredits)
             resetCreditTarget = try container.decodeIfPresent(String.self, forKey: .resetCreditTarget)
+            resetCreditDetails = try container.decodeIfPresent([ResetCreditDetail].self, forKey: .resetCreditDetails) ?? []
+            resetCreditsCachedAt = try container.decodeIfPresent(String.self, forKey: .resetCreditsCachedAt)
             message = try container.decodeIfPresent(String.self, forKey: .message)
         }
 
@@ -277,12 +313,15 @@ struct UsageResponse: Decodable, Equatable {
             case provider
             case plan
             case status
+            case authRequired = "auth_required"
             case used
             case unit
             case buckets
             case bucketResets = "bucket_resets"
             case resetCredits = "reset_credits"
             case resetCreditTarget = "reset_credit_target"
+            case resetCreditDetails = "reset_credit_details"
+            case resetCreditsCachedAt = "reset_credits_cached_at"
             case message
         }
     }
@@ -313,6 +352,9 @@ extension UsageSnapshot {
                 metrics: visibleMetrics(for: result.provider, unit: result.unit, buckets: result.buckets, resets: result.bucketResets, now: now),
                 resetCredits: result.resetCredits,
                 resetCreditTarget: result.resetCreditTarget,
+                resetCreditDetails: result.resetCreditDetails,
+                resetCreditsCachedAt: ResetCountdown.parseResetTime(result.resetCreditsCachedAt),
+                authRequired: result.authRequired,
                 message: composedMessage(for: result)
             )
         }
@@ -381,6 +423,9 @@ extension UsageSnapshot {
     }
 
     private static func effectiveStatus(for result: UsageResponse.Result) -> ProviderStatus {
+        if result.authRequired {
+            return .warn
+        }
         let normalized = classifyStatus(result.status)
         guard normalized == "ok" else {
             return ProviderStatus(rawValue: normalized) ?? .error
@@ -429,18 +474,31 @@ extension UsageSnapshot {
 
         let isPercent = (unit ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "percent"
 
-        let timeLabels: [String]
-        if provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "codex" {
-            timeLabels = visibleMetricValue(buckets["7d"]) == nil ? ["5h"] : ["7d"]
-        } else {
-            timeLabels = ["5h", "7d", "1m"]
-        }
+        // Codex used to be weekly-only, so its 5h bucket was hidden whenever 7d
+        // existed; the backend reports a 5h primary window again (Go maps it
+        // since cc6a706), so every provider shows all of its time windows.
+        let timeLabels = ["5h", "7d", "1m"]
 
-        let timeMetrics: [UsageMetric] = timeLabels.compactMap { label in
+        var timeMetrics: [UsageMetric] = timeLabels.compactMap { label in
             guard let raw = visibleMetricValue(buckets[label]) else {
                 return nil
             }
             return metric(label: label, raw: raw, isPercent: isPercent, reset: resets?[label], now: now)
+        }
+        // Model-scoped weekly windows ("7d:Fable") sit right after the
+        // all-models 7d pill, labeled by model, mirroring Go's
+        // ScopedWeeklyBucketKeys.
+        let scopedPrefix = "7d:"
+        let scopedKeys = buckets.keys.filter { $0.hasPrefix(scopedPrefix) && $0.count > scopedPrefix.count }.sorted()
+        let scopedMetrics: [UsageMetric] = scopedKeys.compactMap { key in
+            guard let raw = visibleMetricValue(buckets[key]) else {
+                return nil
+            }
+            return metric(label: String(key.dropFirst(scopedPrefix.count)), raw: raw, isPercent: isPercent, reset: resets?[key], now: now)
+        }
+        if !scopedMetrics.isEmpty {
+            let insertAt = (timeMetrics.firstIndex { $0.label == "7d" }).map { $0 + 1 } ?? timeMetrics.firstIndex { $0.label == "1m" } ?? timeMetrics.endIndex
+            timeMetrics.insert(contentsOf: scopedMetrics, at: insertAt)
         }
         if !timeMetrics.isEmpty {
             return timeMetrics

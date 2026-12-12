@@ -64,6 +64,10 @@ func (m minimaxRemains) nonEmpty() bool {
 // resolveMinimaxToken finds the plan API token.
 // Priority: MINIMAX_CODING_API_KEY env -> MINIMAX_API_KEY env.
 func resolveMinimaxToken() (string, string) {
+	if key := providerConfigKey("minimax"); key != "" {
+		return key, "config:minimax"
+	}
+
 	if key := os.Getenv("MINIMAX_CODING_API_KEY"); key != "" {
 		return key, "env:MINIMAX_CODING_API_KEY"
 	}
@@ -73,10 +77,11 @@ func resolveMinimaxToken() (string, string) {
 	return "", ""
 }
 
-// describeMinimaxCredential probes the MiniMax token chain: the dedicated
-// coding key first, then the general key, with the region env noted.
+// describeMinimaxCredential probes oct config, then the dedicated coding
+// environment key, then the general key, with the region env noted.
 func describeMinimaxCredential() CredentialStatus {
 	status := credentialStatus([]CredentialSource{
+		providerConfigSource("minimax"),
 		{
 			Kind:     CredentialKindEnv,
 			Location: "MINIMAX_CODING_API_KEY",

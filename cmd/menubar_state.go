@@ -162,7 +162,11 @@ func menubarMetricsSummary(result usage.UsageResult) string {
 			return fallback
 		}
 	}
-	return fmt.Sprintf("5h %s · 7d %s · 1m %s", five, seven, month)
+	summary := fmt.Sprintf("5h %s · 7d %s", five, seven)
+	for _, key := range usage.ScopedWeeklyBucketKeys(result) {
+		summary += " · " + usage.ScopedWeeklyBucketLabel(key) + " " + bucketVal(result, key)
+	}
+	return summary + " · 1m " + month
 }
 
 func menubarProviderDetails(result usage.UsageResult) []string {
@@ -182,7 +186,11 @@ func menubarProviderDetails(result usage.UsageResult) []string {
 	seven := bucketVal(result, "7d")
 	month := bucketVal(result, "1m")
 	if five != "-" || seven != "-" || month != "-" {
-		details = append(details, "5h: "+five, "7d: "+seven, "1m: "+month)
+		details = append(details, "5h: "+five, "7d: "+seven)
+		for _, key := range usage.ScopedWeeklyBucketKeys(result) {
+			details = append(details, usage.ScopedWeeklyBucketLabel(key)+": "+bucketVal(result, key))
+		}
+		details = append(details, "1m: "+month)
 	} else if fallback, ok := usage.FallbackMetricsSummary(result); ok {
 		details = append(details, "Usage: "+fallback)
 	}

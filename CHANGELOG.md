@@ -8,11 +8,24 @@ All notable changes to this project will be documented in this file. See [standa
 
 ### Features
 
+* **config:** manage masked API keys beneath their tool rows, with an alphabetical trailing group for standalone providers and expandable set/test/remove actions. Preserve tool selection and expanded sections across actions; keep per-provider test markers and a persistent, redacted, width-truncated last-test line above picker help. Key changes clear the row verdict; the last-test line remains until a newer test. Credential rows never enter tool selection or ordering.
+
+* **config:** register, replace, remove, list masked API keys and test token providers via `config credential` (`credentials` alias), with optional interactive setup, atomic private config storage, and config → environment → provider-file/CLI precedence.
+
+* **menubar:** show the affected models and usage windows on Codex and Claude reset-credit hover, with expiry and time remaining on a separate line.
+* **menubar:** open Terminal for the affected Codex or Claude account when its authentication warning is clicked.
+* **menubar:** open Antigravity's interactive logout/sign-in flow from its **WARN** badge and recheck quota after reconnection without waiting for the auth backoff.
 * **menubar:** offer a restart after a successful oct update ([096be62](https://github.com/suho-han/one-click-ai-tools/commit/096be62))
 
 ### Bug Fixes
 
-* **menubar:** refuse to spend a Codex reset credit if the account or credentials no longer match the confirmed usage card.
+* **usage:** read Antigravity quota with the login-free `agy usage` subcommand (agy 1.5.22+) instead of `agy --print /usage`, which opened a Google sign-in page in the browser on every refresh that found no session, even without a controlling terminal. Older agy releases are no longer launched for usage; the row asks to update agy.
+
+* **usage:** open Antigravity sign-in directly during reconnect, without a manual `/logout`.
+* **menubar:** offer re-login only for confirmed OAuth failures and prevent a second Codex credit spend during the first spend and follow-up refresh.
+* **menubar:** refuse a Codex reset credit spend if the account or credentials no longer match the usage snapshot.
+* **menubar:** follow the CLI's stable or beta release channel, including newer prereleases of the same version.
+* **usage:** isolate Claude cache and backoff by OAuth credential, honor the server's retry deadline, and keep last-confirmed reset credits through failed or incomplete refreshes until confirmed otherwise or expired.
 * **menubar:** keep the helper version marker alive in release builds ([d9f2423](https://github.com/suho-han/one-click-ai-tools/commit/d9f2423))
 
 ### [0.1.8](https://github.com/suho-han/one-click-ai-tools/compare/v0.1.7...v0.1.8) (2026-10-17)

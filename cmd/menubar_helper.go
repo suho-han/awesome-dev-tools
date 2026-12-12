@@ -128,10 +128,19 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 		}
 	}
 
+	// Install locations hold the helper as <name>.app (see
+	// menubar_bundle.go); the bare <name> executable is what installs before
+	// the bundle layout left behind, still honored so an un-updated install
+	// keeps working.
+	appendInstalled := func(dir string) {
+		appendCandidate(menubarHelperBundleExecutable(dir, helperName))
+		appendCandidate(filepath.Join(dir, helperName))
+	}
+
 	// Self-update places the bundled helper beside the executable, including
 	// custom OCT_INSTALL_DIR installs that are absent from PATH.
 	if execPath = strings.TrimSpace(execPath); execPath != "" {
-		appendCandidate(filepath.Join(filepath.Dir(execPath), helperName))
+		appendInstalled(filepath.Dir(execPath))
 	}
 
 	if rawPath := strings.TrimSpace(env["PATH"]); rawPath != "" {
@@ -139,7 +148,7 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 			if strings.TrimSpace(dir) == "" {
 				continue
 			}
-			appendCandidate(filepath.Join(dir, helperName))
+			appendInstalled(dir)
 		}
 	}
 
@@ -150,7 +159,7 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 		}
 	}
 	if home != "" {
-		appendCandidate(filepath.Join(home, ".local", "bin", helperName))
+		appendInstalled(filepath.Join(home, ".local", "bin"))
 	}
 
 	return candidates
@@ -263,7 +272,7 @@ func isMenubarStopTarget(pid int, currentPID int, command string) bool {
 		return false
 	}
 	command = strings.TrimSpace(command)
-	if command == "" || strings.Contains(command, " menubar stop") {
+	if command == "" {
 		return false
 	}
 
@@ -282,33 +291,41 @@ func isMenubarStopTarget(pid int, currentPID int, command string) bool {
 	if executableName == "swift" && len(fields) >= 2 && fields[1] == "run" && fields[len(fields)-1] == stableHelperName {
 		return true
 	}
-	if !containsMenubarArgument(fields) {
+	return isOctMenubarInstanceCommand(fields)
+}
+
+// isOctMenubarInstanceCommand reports whether a command line is a running
+// oct menubar instance: the process itself must be oct (fields[0]), its
+// subcommand must be `menubar`, and nothing but flags (--legacy, --daemon,
+// --foreground) may follow. Anything looser misfires:
+//   - `oct menubar <subcommand>` (stop, daemon enable, reconnect, doctor)
+//     is a short-lived CLI call, often spawned by the helper itself; counted
+//     as an instance, bare `oct menubar` skipped starting the helper.
+//   - a shell or script that merely mentions oct and menubar in its
+//     arguments (`zsh -c '... oct menubar --daemon'`) is not oct at all;
+//     counted as an instance, `oct menubar stop` killed the calling shell.
+func isOctMenubarInstanceCommand(fields []string) bool {
+	if len(fields) < 2 || fields[1] != "menubar" || !isOctExecutablePath(fields[0]) {
 		return false
 	}
-	return commandLooksLikeOctProcess(fields)
-}
-
-func containsMenubarArgument(fields []string) bool {
-	for _, field := range fields {
-		if field == "menubar" {
-			return true
+	for _, arg := range fields[2:] {
+		if !strings.HasPrefix(arg, "-") {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
-func commandLooksLikeOctProcess(fields []string) bool {
-	for _, field := range fields {
-		base := filepath.Base(field)
-		switch base {
-		case "oct", betaExecutableName, "one-click-tools", "main.go":
-			return true
-		}
-		if strings.Contains(field, "one-click-tools") {
-			return true
-		}
+// isOctExecutablePath matches the installed oct binaries, a repo-local
+// build, and the temporary binary `go run main.go` executes.
+func isOctExecutablePath(path string) bool {
+	switch filepath.Base(path) {
+	case "oct", betaExecutableName, "one-click-tools":
+		return true
+	case "main":
+		return strings.Contains(path, "/go-build")
 	}
-	return false
+	return strings.Contains(path, "one-click-tools")
 }
 
 // Menubar instances run in one of two tracks: beta installs (the oct-beta
@@ -414,13 +431,7 @@ func installMenubarHelper(projectDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return "", err
-	}
-	if err := copyExecutableFile(src, dst); err != nil {
-		return "", err
-	}
-	return dst, nil
+	return installMenubarHelperBundle(src, filepath.Dir(dst), menubarHelperNameForTrack(currentMenubarTrack()))
 }
 
 // menubarHelperVersionMarker is the literal BuildVersion.swift embeds in the

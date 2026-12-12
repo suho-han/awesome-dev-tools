@@ -64,9 +64,13 @@ type grokSettingsResponse struct {
 }
 
 // resolveGrokToken finds the SuperGrok bearer token.
-// Priority: GROK_OAUTH_TOKEN env -> ~/.grok/auth.json (cached `grok login`
+// Priority: oct config -> GROK_OAUTH_TOKEN env -> ~/.grok/auth.json (cached `grok login`
 // credential; oct never refreshes it).
 func resolveGrokToken() (string, string) {
+	if key := providerConfigKey("grok"); key != "" {
+		return key, "config:grok"
+	}
+
 	if key := os.Getenv("GROK_OAUTH_TOKEN"); key != "" {
 		return key, "env:GROK_OAUTH_TOKEN"
 	}
@@ -128,7 +132,7 @@ func grokTokenFromAuthFile(path string) (string, string) {
 }
 
 // describeGrokCredential probes the SuperGrok token chain in fetch priority
-// order: GROK_OAUTH_TOKEN -> auth.json under $GROK_HOME (or ~/.grok).
+// order: oct config -> GROK_OAUTH_TOKEN -> auth.json under $GROK_HOME (or ~/.grok).
 func describeGrokCredential() CredentialStatus {
 	return describeGrokCredentialForHome("")
 }
@@ -158,6 +162,7 @@ func describeGrokCredentialForHome(home string) CredentialStatus {
 	}
 	authPath := filepath.Join(home, "auth.json")
 	status := credentialStatus([]CredentialSource{
+		providerConfigSource("grok"),
 		{
 			Kind:     CredentialKindEnv,
 			Location: "GROK_OAUTH_TOKEN",

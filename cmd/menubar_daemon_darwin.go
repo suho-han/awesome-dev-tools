@@ -43,29 +43,15 @@ func menubarDaemonLabel(track string) string {
 // instance is already up, the plist is written but not loaded: loading fires
 // RunAtLoad and would put a second status item next to the live one.
 func enableMenubarDaemon(out io.Writer) error {
-	track := currentMenubarTrack()
-	label := menubarDaemonLabel(track)
-
 	helperPath, err := resolveInstalledMenubarHelper()
 	if err != nil {
 		return err
 	}
-	// launchd sessions have no user shell PATH and the helper locates oct by
-	// env (OCT_MENUBAR_OCT_PATH first, then PATH), so both are pinned at
-	// enable time. Re-run 'daemon enable' after moving either binary.
-	octPath, err := os.Executable()
+	item, err := menubarDaemonItem(helperPath)
 	if err != nil {
-		return fmt.Errorf("resolve oct path: %w", err)
+		return err
 	}
-	item := schedule.LaunchItem{
-		Label:            label,
-		ProgramArguments: []string{helperPath},
-		Environment: map[string]string{
-			"OCT_MENUBAR_OCT_PATH": octPath,
-			"PATH":                 menubarDaemonPathEnv(helperPath),
-		},
-		LogPath: menubarDaemonLogPath(),
-	}
+	label := item.Label
 
 	if len(findMenubarInstancePIDsCmd()) > 0 {
 		if err := installLaunchItemCmd(item); err != nil {
@@ -79,6 +65,41 @@ func enableMenubarDaemon(out io.Writer) error {
 	}
 	fmt.Fprintf(out, "menubar daemon enabled (%s): starts at login, running now\n", label)
 	return nil
+}
+
+// menubarDaemonItem is this track's LaunchAgent for helperPath. launchd
+// sessions have no user shell PATH and the helper locates oct by env
+// (OCT_MENUBAR_OCT_PATH first, then PATH), so both are pinned at enable
+// time. Re-run 'daemon enable' after moving either binary.
+func menubarDaemonItem(helperPath string) (schedule.LaunchItem, error) {
+	octPath, err := os.Executable()
+	if err != nil {
+		return schedule.LaunchItem{}, fmt.Errorf("resolve oct path: %w", err)
+	}
+	return schedule.LaunchItem{
+		Label:            menubarDaemonLabel(currentMenubarTrack()),
+		ProgramArguments: []string{helperPath},
+		Environment: map[string]string{
+			"OCT_MENUBAR_OCT_PATH": octPath,
+			"PATH":                 menubarDaemonPathEnv(helperPath),
+		},
+		LogPath: menubarDaemonLogPath(),
+	}, nil
+}
+
+// refreshMenubarDaemonProgram repoints an already-registered daemon at a
+// newly installed helper (the bundle that replaced a bare executable)
+// without loading it, so the next login starts the right binary. A no-op
+// when the daemon is not registered.
+func refreshMenubarDaemonProgram(helperPath string) error {
+	if !menubarDaemonInstalled() {
+		return nil
+	}
+	item, err := menubarDaemonItem(helperPath)
+	if err != nil {
+		return err
+	}
+	return installLaunchItemCmd(item)
 }
 
 // resolveInstalledMenubarHelper locates the Swift helper the same way a
@@ -165,11 +186,13 @@ func menubarDaemonSummary() string {
 }
 
 func menubarDaemonPathEnv(helperPath string) string {
+	// The install dir (beside oct), not Contents/MacOS of a bundled helper.
+	dir := menubarHelperInstallDir(helperPath)
 	pathEnv := strings.TrimSpace(os.Getenv("PATH"))
 	if pathEnv == "" {
-		return filepath.Dir(helperPath)
+		return dir
 	}
-	return filepath.Dir(helperPath) + string(os.PathListSeparator) + pathEnv
+	return dir + string(os.PathListSeparator) + pathEnv
 }
 
 func menubarDaemonLogPath() string {

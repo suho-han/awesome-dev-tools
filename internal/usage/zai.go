@@ -42,10 +42,14 @@ type zaiUsageResponse struct {
 }
 
 // resolveZaiCredential finds an authorization token and the platform base URL
-// it belongs to. Priority: ZAI_API_KEY (global) -> ZHIPU_API_KEY (China) ->
+// it belongs to. Priority: oct config (global) -> ZAI_API_KEY (global) -> ZHIPU_API_KEY (China) ->
 // ANTHROPIC_AUTH_TOKEN when ANTHROPIC_BASE_URL points at Z.ai/Zhipu (a bare
 // Anthropic token must never be sent to Z.ai) -> OpenCode auth.json.
 func resolveZaiCredential() (token, base, source string) {
+	if key := providerConfigKey("zai"); key != "" {
+		return key, zaiGlobalBaseURL, "config:zai"
+	}
+
 	if key := os.Getenv("ZAI_API_KEY"); key != "" {
 		return key, zaiGlobalBaseURL, "env:ZAI_API_KEY"
 	}
@@ -141,6 +145,7 @@ func describeZaiCredential() CredentialStatus {
 
 	authPath := credentialHomePath(".local", "share", "opencode", "auth.json")
 	sources := []CredentialSource{
+		providerConfigSource("zai"),
 		{
 			Kind:     CredentialKindEnv,
 			Location: "ZAI_API_KEY",

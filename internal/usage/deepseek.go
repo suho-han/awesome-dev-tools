@@ -35,10 +35,9 @@ type deepseekBalanceResponse struct {
 	} `json:"balance_infos"`
 }
 
-// describeDeepseekCredential probes the single DeepSeek source: the
-// DEEPSEEK_API_KEY env var.
+// describeDeepseekCredential probes oct config, then DEEPSEEK_API_KEY.
 func describeDeepseekCredential() CredentialStatus {
-	status := credentialStatus([]CredentialSource{{
+	status := credentialStatus([]CredentialSource{providerConfigSource("deepseek"), {
 		Kind:     CredentialKindEnv,
 		Location: "DEEPSEEK_API_KEY",
 		Found:    credentialEnvFound("DEEPSEEK_API_KEY"),
@@ -59,7 +58,7 @@ func FetchDeepseekUsage(ctx context.Context) UsageResult {
 		Message:  "No data: DEEPSEEK_API_KEY not set",
 	}
 
-	apiKey := os.Getenv("DEEPSEEK_API_KEY")
+	apiKey, source := resolveSimpleProviderKey("deepseek", "DEEPSEEK_API_KEY")
 	if apiKey == "" {
 		return result
 	}
@@ -68,7 +67,7 @@ func FetchDeepseekUsage(ctx context.Context) UsageResult {
 	if endpoint == "" {
 		endpoint = deepseekBalanceEndpoint
 	}
-	result.SourceDetail = "auth_source=env:DEEPSEEK_API_KEY"
+	result.SourceDetail = "auth_source=" + source
 
 	resp, err := fetchDeepseekBalance(ctx, endpoint, apiKey)
 	if err != nil {
@@ -76,7 +75,7 @@ func FetchDeepseekUsage(ctx context.Context) UsageResult {
 		result.Used = "n/a"
 		result.Message = fmt.Sprintf("API error: %v", err)
 		if osDebugEnabled() {
-			result.SourceDetail = fmt.Sprintf("auth_source=env:DEEPSEEK_API_KEY endpoint=%s", endpoint)
+			result.SourceDetail = fmt.Sprintf("auth_source=%s endpoint=%s", source, endpoint)
 		}
 		return result
 	}
@@ -103,7 +102,7 @@ func FetchDeepseekUsage(ctx context.Context) UsageResult {
 		result.Message += " (" + extra + ")"
 	}
 	if osDebugEnabled() {
-		result.SourceDetail = fmt.Sprintf("auth_source=env:DEEPSEEK_API_KEY endpoint=%s", endpoint)
+		result.SourceDetail = fmt.Sprintf("auth_source=%s endpoint=%s", source, endpoint)
 	}
 
 	return result

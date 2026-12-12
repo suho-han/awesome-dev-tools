@@ -83,7 +83,7 @@ oct menubar doctor
 ```
 
 Expected result:
-- install path: `~/.local/bin/OctMenubarApp`
+- install path: `~/.local/bin/OctMenubarApp.app` (executable: `Contents/MacOS/OctMenubarApp`)
 - binary type: `Mach-O 64-bit executable arm64` (for Apple Silicon)
 - `doctor` reports `launch mode: swift-helper`
 
@@ -131,7 +131,7 @@ cp ./oct /tmp/oct-standalone
 
 Expected result:
 - `launch mode: swift-helper`
-- helper path resolves to `~/.local/bin/OctMenubarApp`
+- helper path resolves to `~/.local/bin/OctMenubarApp.app/Contents/MacOS/OctMenubarApp`
 
 Meaning:
 - standalone distributed binaries can still use the installed helper correctly
@@ -195,8 +195,15 @@ You cannot validate helper builds on this Linux host.
 1. `oct menubar doctor`
 2. confirm `macos/OctMenubar` exists
 3. `oct menubar build-helper`
-4. confirm `~/.local/bin/OctMenubarApp` exists and is executable
+4. confirm `~/.local/bin/OctMenubarApp.app/Contents/MacOS/OctMenubarApp` exists and is executable
 5. rerun standalone `menubar doctor`
+6. helper running but no status item (macOS 26+): check whether macOS lets it into the menu bar:
+   `log show --last 5m --predicate 'process == "MenuBarAgent" AND eventMessage CONTAINS "isAllowed"'`.
+   `isAllowed: false` means the item is gated by System Settings → Menu Bar → "Allow in Menu Bar".
+   A bare (pre-bundle) helper executable has no identity of its own, so macOS files its item under
+   the app that launched it (e.g. an IDE terminal) and inherits that app's setting. Reinstall
+   (`oct update`, `oct menubar install-helper`, or `install.sh`) to get `OctMenubarApp.app`, which
+   gets its own entry; see `cmd/menubar_bundle.go`.
 
 ## Related docs
 

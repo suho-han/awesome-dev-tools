@@ -1,11 +1,31 @@
 package schedule
 
 import (
+	"bytes"
+	"encoding/csv"
 	"fmt"
+	"io"
 	"os/exec"
+	"strings"
 )
 
-type Windows struct{}
+type Windows struct {
+	run func(...string) ([]byte, error)
+}
+
+func (w *Windows) runSchtasks(args ...string) ([]byte, error) {
+	if w.run != nil {
+		return w.run(args...)
+	}
+	cmd := exec.Command("schtasks", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil && stderr.Len() > 0 {
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return out, err
+}
 
 func (w *Windows) Enable(task Task, interval string, hour int) error {
 	interval, err := validateScheduleTiming(interval, hour)
@@ -20,9 +40,8 @@ func (w *Windows) Enable(task Task, interval string, hour int) error {
 	binPath := resolveBinaryPath()
 
 	taskName := windowsTaskName(task)
-	exec.Command("schtasks", "/Delete", "/TN", taskName, "/F").Run()
-
-	args := []string{"/Create", "/TN", taskName, "/TR", windowsTaskCommand(binPath, cfg.Command), "/SC", windowsScheduleType(interval)}
+	// /Create /F replaces the old task without a separate delete step.
+	args := []string{"/Create", "/TN", taskName, "/TR", windowsTaskCommand(binPath, cfg.Command, cfg.Args...), "/SC", windowsScheduleType(interval)}
 	if modifier := windowsScheduleModifier(interval); modifier != "" {
 		args = append(args, "/MO", modifier)
 	}
@@ -33,34 +52,45 @@ func (w *Windows) Enable(task Task, interval string, hour int) error {
 		args = append(args, "/D", "MON")
 	}
 	args = append(args, "/ST", windowsStartTime(interval, hour), "/F")
-	cmd := exec.Command("schtasks", args...)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("schtasks failed: %v, output: %s", err, string(output))
+	if _, err := w.runSchtasks(args...); err != nil {
+		return fmt.Errorf("create scheduled task %s: %w", taskName, err)
 	}
 
 	return nil
 }
 
 func (w *Windows) Disable(task Task) error {
-	// schtasks output is localized, so its "not found" text cannot be
-	// matched reliably; query first and treat an unregistered task as
-	// already disabled, matching the macOS/Linux schedulers' tolerance.
-	if enabled, _ := w.Status(task); enabled != "enabled" {
-		return nil
+	status, err := w.Status(task)
+	if err != nil || status == "disabled" {
+		return err
 	}
-	cmd := exec.Command("schtasks", "/Delete", "/TN", windowsTaskName(task), "/F")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("schtasks failed: %v, output: %s", err, string(output))
+	if _, err := w.runSchtasks("/Delete", "/TN", windowsTaskName(task), "/F"); err != nil {
+		return fmt.Errorf("delete scheduled task: %w", err)
 	}
-	return nil
+	return verifyDisabled(w, task)
 }
 
 func (w *Windows) Status(task Task) (string, error) {
-	cmd := exec.Command("schtasks", "/Query", "/TN", windowsTaskName(task))
-	if err := cmd.Run(); err == nil {
-		return "enabled", nil
+	// A single-task query has the same exit code for absence and failure.
+	// Read task names from a successful listing without localized headers.
+	out, err := w.runSchtasks("/Query", "/FO", "CSV", "/NH")
+	if err != nil {
+		return "", fmt.Errorf("query scheduled tasks: %w", err)
 	}
-	return "disabled", nil
+	reader := csv.NewReader(bytes.NewReader(out))
+	reader.FieldsPerRecord = -1
+	for {
+		row, err := reader.Read()
+		if err == io.EOF {
+			return "disabled", nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("parse scheduled tasks: %w", err)
+		}
+		if strings.EqualFold(strings.TrimPrefix(row[0], `\`), windowsTaskName(task)) {
+			return "enabled", nil
+		}
+	}
 }
 
 func windowsScheduleType(interval string) string {
@@ -101,6 +131,6 @@ func windowsTaskName(task Task) string {
 	return "OneClickToolsUpdate"
 }
 
-func windowsTaskCommand(binPath, command string) string {
-	return fmt.Sprintf("\"%s\" %s", binPath, command)
+func windowsTaskCommand(binPath, command string, args ...string) string {
+	return fmt.Sprintf("\"%s\" %s", binPath, strings.Join(append([]string{command}, args...), " "))
 }

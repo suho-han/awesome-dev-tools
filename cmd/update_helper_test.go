@@ -56,6 +56,7 @@ func withDarwinSelfUpdate(t *testing.T) {
 
 func TestInstallMenubarHelperFromArchive(t *testing.T) {
 	withDarwinSelfUpdate(t)
+	stubMenubarBundleSigning(t)
 	// The source default version is a beta, which would route the install to
 	// OctMenubarApp-beta; this test pins the stable helper name.
 	stubMenubarTrack(t, "0.1.6")
@@ -78,7 +79,7 @@ func TestInstallMenubarHelperFromArchive(t *testing.T) {
 		t.Fatalf("installMenubarHelperFromArchive: %v", err)
 	}
 
-	dst := filepath.Join(home, ".local", "bin", "OctMenubarApp")
+	dst := filepath.Join(home, ".local", "bin", "OctMenubarApp.app", "Contents", "MacOS", "OctMenubarApp")
 	info, err := os.Stat(dst)
 	if err != nil {
 		t.Fatalf("helper not installed at %s: %v", dst, err)
@@ -96,6 +97,7 @@ func TestInstallMenubarHelperFromArchive(t *testing.T) {
 
 func TestInstallMenubarHelperFollowsCustomBetaExecutable(t *testing.T) {
 	withDarwinSelfUpdate(t)
+	stubMenubarBundleSigning(t)
 	stubMenubarTrack(t, "0.1.6-beta.1")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -121,7 +123,7 @@ func TestInstallMenubarHelperFollowsCustomBetaExecutable(t *testing.T) {
 	if err := installMenubarHelperFromArchive(archivePath, extractDir, octPath); err != nil {
 		t.Fatal(err)
 	}
-	installed := filepath.Join(customDir, betaHelperName)
+	installed := menubarHelperBundleExecutable(customDir, betaHelperName)
 	if content, err := os.ReadFile(installed); err != nil || string(content) != "NEW-HELPER" {
 		t.Fatalf("custom helper = %q, %v", content, err)
 	}

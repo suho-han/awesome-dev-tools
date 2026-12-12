@@ -3,6 +3,26 @@ import XCTest
 @testable import OctMenubarApp
 
 final class UsageSnapshotTests: XCTestCase {
+    func testSharedUsageDisplay() throws {
+        struct Fixture: Decodable {
+            struct Expected: Decodable {
+                let title: String
+                let metrics: [[String]]
+            }
+            let expected: Expected
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../testdata/usage-display.json")
+        let data = try Data(contentsOf: url)
+        let expected = try JSONDecoder().decode(Fixture.self, from: data).expected
+        let response = try JSONDecoder().decode(UsageResponse.self, from: data)
+        let snapshot = UsageSnapshot.from(response: response, refreshDate: .now, refreshInterval: 60, titleMode: .compact)
+        XCTAssertEqual(snapshot.statusItemTitle, expected.title)
+        XCTAssertEqual(snapshot.providers.map { card in
+            card.metrics.map { $0.label + " " + $0.value }
+        }, expected.metrics)
+    }
+
     func testUsageSnapshotProjectionFromCLIResponse() throws {
         let json = #"""
         {
@@ -50,8 +70,36 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.nextRefreshLabel, "02:13:44")
         XCTAssertEqual(snapshot.autoRefreshLabel, "Auto refresh: every 1m")
         XCTAssertEqual(snapshot.providers.count, 2)
-        XCTAssertEqual(snapshot.providers[0], ProviderCard(name: "codex", status: .ok, metrics: [.init(label: "7d", value: "65.0%", percent: 65.0)], message: "Usage extracted from local Codex session logs"))
+        XCTAssertEqual(snapshot.providers[0], ProviderCard(name: "codex", status: .ok, metrics: [.init(label: "5h", value: "37.0%", percent: 37.0), .init(label: "7d", value: "65.0%", percent: 65.0)], message: "Usage extracted from local Codex session logs"))
         XCTAssertEqual(snapshot.providers[1], ProviderCard(name: "opencode", status: .warn, metrics: [], message: "No data: No local OpenCode session logs found"))
+    }
+
+    func testUsageSnapshotShowsClaudeScopedWeeklyBucketAfterSevenDay() throws {
+        // Claude reports a model-scoped weekly window ("7d:Fable") next to
+        // the all-models weekly one; a 0% window is still a real reading.
+        let json = #"""
+        {
+          "summary": { "total": 1, "ok": 1, "warn": 0, "error": 0 },
+          "results": [
+            {
+              "provider": "claude-code",
+              "status": "ok",
+              "used": "1.0",
+              "unit": "percent",
+              "buckets": { "5h": "1.0", "7d": "0.0", "7d:Fable": "12.5" }
+            }
+          ]
+        }
+        """#
+
+        let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
+        let snapshot = UsageSnapshot.from(response: response, refreshDate: .now, refreshInterval: 60, titleMode: .compact)
+
+        XCTAssertEqual(
+            snapshot.providers[0].metrics,
+            [.init(label: "5h", value: "99.0%", percent: 99.0), .init(label: "7d", value: "100.0%", percent: 100.0), .init(label: "Fable", value: "87.5%", percent: 87.5)]
+        )
+        XCTAssertEqual(snapshot.statusItemTitle, "C-99%")
     }
 
     func testUsageSnapshotSurfacesOpenCodeMonthlyBucket() throws {
@@ -117,6 +165,7 @@ final class UsageSnapshotTests: XCTestCase {
               "used": "80.0",
               "unit": "percent",
               "buckets": {
+                "5h": "40.0",
                 "7d": "75.0"
               }
             },
@@ -148,7 +197,9 @@ final class UsageSnapshotTests: XCTestCase {
         // for the bug where the compact title always showed "remaining"
         // while the card body always showed the raw "used" value beneath it.
         XCTAssertEqual(snapshot.providers[0].metrics, [.init(label: "5h", value: "45.0%", percent: 45.0)])
-        XCTAssertEqual(snapshot.providers[1].metrics, [.init(label: "7d", value: "25.0%", percent: 25.0)])
+        // Codex shows both windows in the card, but its compact title keeps
+        // the weekly window (mirrors Go's compactUsageMetric).
+        XCTAssertEqual(snapshot.providers[1].metrics, [.init(label: "5h", value: "60.0%", percent: 60.0), .init(label: "7d", value: "25.0%", percent: 25.0)])
         XCTAssertEqual(
             snapshot.providers[2].metrics,
             [.init(label: "5h", value: "26.7%", percent: 26.7), .init(label: "7d", value: "68.7%", percent: 68.7), .init(label: "1m", value: "84.4%", percent: 84.4)]
@@ -391,6 +442,62 @@ final class UsageSnapshotTests: XCTestCase {
 
         XCTAssertEqual(snapshot.providers[0].resetCredits, 2)
         XCTAssertNil(snapshot.providers[1].resetCredits)
+    }
+
+    func testOnlyAuthenticationWarningsCanReconnect() throws {
+        let json = #"""
+        {
+          "summary": {},
+          "results": [
+            { "provider": "claude-code", "status": "error", "auth_required": true },
+            { "provider": "codex:work", "status": "ok", "used": "22", "auth_required": true },
+            { "provider": "codex:personal", "status": "warn", "message": "API rate limited" }
+          ]
+        }
+        """#
+        let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
+        let snapshot = UsageSnapshot.from(response: response, refreshDate: Date(), refreshInterval: 60)
+        XCTAssertEqual(snapshot.providers.map(\.status), [.warn, .warn, .warn])
+        XCTAssertEqual(snapshot.providers.filter(\.authRequired).map(\.name), ["claude-code", "codex:work"])
+    }
+
+    func testResetCreditHoverListsEachActiveCreditWithExpiry() throws {
+        let json = #"""
+        {
+          "summary": { "total": 1 },
+          "results": [{
+            "provider": "claude-code",
+            "reset_credits": 4,
+            "reset_credit_details": [
+              { "scope": "All models · 5h", "count": 1, "expires_at": "2026-11-20T12:00:00Z" },
+              { "title": "New model launch: one Fable reset for Max", "scope": "Fable · Weekly", "count": 2, "expires_at": "2026-11-22T14:30:00Z" },
+              { "title": "One full limit reset (November 2026)", "scope": "All models · Weekly", "count": 1 }
+            ]
+          }]
+        }
+        """#
+        let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
+        let now = try XCTUnwrap(ResetCountdown.parseResetTime("2026-11-22T12:00:00Z"))
+        let expiry = try XCTUnwrap(ResetCountdown.parseResetTime("2026-11-22T14:30:00Z"))
+            .formatted(date: .abbreviated, time: .shortened)
+        let card = try XCTUnwrap(UsageSnapshot.from(response: response, refreshDate: now, refreshInterval: 60).providers.first)
+        XCTAssertEqual(ResetCreditDetail.hoverText(for: card.resetCreditDetails, now: now), [
+            "#1 - Fable · Weekly\n    \(expiry) (2h 30m)",
+            "#2 - Fable · Weekly\n    \(expiry) (2h 30m)",
+            "#3 - All models · Weekly\n    No expiry reported",
+        ].joined(separator: "\n"))
+    }
+
+    func testCodexHoverUsesWindowInsteadOfCreditTitle() {
+        let now = Date()
+        let credits = ["Full reset (Monthly)", "Full reset (Weekly + 5 hr)", "Launch bonus"].map {
+            ResetCreditDetail(scope: ResetCreditDetail.codexScope(for: $0), expiresAt: nil, count: 1)
+        }
+        XCTAssertEqual(ResetCreditDetail.hoverText(for: credits, now: now), [
+            "#1 - All models · Monthly\n    No expiry reported",
+            "#2 - All models · Weekly + 5h\n    No expiry reported",
+            "#3 - Scope unavailable\n    No expiry reported",
+        ].joined(separator: "\n"))
     }
 
     func testResetCreditConsumeResultDecodesCLIJSON() throws {
@@ -879,6 +986,27 @@ final class UsageSnapshotTests: XCTestCase {
         )
 
         XCTAssertEqual(resolution.url.standardizedFileURL.path, override.standardizedFileURL.path)
+    }
+
+    /// Installs wrap the helper in OctMenubarApp.app, so the process
+    /// executable sits in Contents/MacOS; the ancestor walk must still reach
+    /// the oct installed beside the bundle.
+    func testResolveExecutableFindsOctBesideTheHelperBundle() throws {
+        let temp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let binDir = temp.appendingPathComponent("bin")
+        let macOSDir = binDir.appendingPathComponent("OctMenubarApp.app/Contents/MacOS")
+        let oct = binDir.appendingPathComponent("oct")
+        try FileManager.default.createDirectory(at: macOSDir, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: oct.path, contents: Data())
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: oct.path)
+
+        let resolution = OctCLIService.resolveExecutable(
+            environment: [:],
+            currentDirectoryURL: URL(fileURLWithPath: "/"),
+            processExecutableURL: macOSDir.appendingPathComponent("OctMenubarApp")
+        )
+
+        XCTAssertEqual(resolution.url.standardizedFileURL.path, oct.standardizedFileURL.path)
     }
 
     func testResolveExecutableWalksAncestorDirectories() throws {

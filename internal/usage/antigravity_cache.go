@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Antigravity usage comes from `agy --print /usage`, which boots a full CLI
+// Antigravity usage comes from `agy usage`, which boots a full CLI
 // session (language server, loadCodeAssist, keychain token refresh) on every
 // call, and the menubar refreshes every minute. Two guards keep that poll
 // from destabilizing the agy credentials it depends on:
@@ -37,12 +37,15 @@ const (
 )
 
 type antigravityUsageCacheEntry struct {
+	SchemaVersion  int               `json:"schemaVersion,omitempty"`
 	FetchedAtMs    int64             `json:"fetchedAtMs"`
 	BackoffUntilMs int64             `json:"backoffUntilMs,omitempty"`
 	BackoffReason  string            `json:"backoffReason,omitempty"`
 	Buckets        map[string]string `json:"buckets,omitempty"`
 	BucketResets   map[string]string `json:"bucket_resets,omitempty"`
 }
+
+const antigravityCacheSchemaVersion = 2
 
 // antigravityCachePath is a variable so tests can redirect the cache file.
 var antigravityCachePath = defaultAntigravityCachePath
@@ -91,28 +94,27 @@ func saveAntigravityLastGoodUsage(buckets, resets map[string]string, now time.Ti
 	// A success also clears any pending auth backoff: the token evidently
 	// works again (e.g. the user re-authenticated in a terminal).
 	writeAntigravityUsageCache(antigravityUsageCacheEntry{
-		FetchedAtMs:  now.UnixMilli(),
-		Buckets:      buckets,
-		BucketResets: resets,
+		SchemaVersion: antigravityCacheSchemaVersion,
+		FetchedAtMs:   now.UnixMilli(),
+		Buckets:       buckets,
+		BucketResets:  resets,
 	})
 }
 
-// antigravityFetchHold reports whether a real `agy` run should be skipped
-// right now, and why. Auth backoff wins over the min-interval because it
-// says why the previous run failed, not just when the last one happened.
-func antigravityFetchHold(now time.Time) (string, bool) {
-	entry := readAntigravityUsageCache()
+// antigravityFetchHold returns the reason to skip a live fetch, if any,
+// and whether the hold is for an authentication failure.
+func antigravityFetchHold(entry antigravityUsageCacheEntry, now time.Time) (reason string, authRequired bool) {
 	if entry.BackoffUntilMs != 0 {
-		if remaining := time.Until(time.UnixMilli(entry.BackoffUntilMs)); remaining > 0 {
-			return fmt.Sprintf("Antigravity auth check paused after a failed login; retrying in %d min (run `agy` once in a terminal to re-authenticate)",
+		if remaining := time.UnixMilli(entry.BackoffUntilMs).Sub(now); remaining > 0 {
+			return fmt.Sprintf("Antigravity auth check paused; reconnect or retry in %d min",
 				int(remaining.Minutes())+1), true
 		}
 	}
-	if entry.FetchedAtMs != 0 {
+	if entry.FetchedAtMs != 0 && entry.SchemaVersion == antigravityCacheSchemaVersion {
 		elapsed := now.Sub(time.UnixMilli(entry.FetchedAtMs))
 		if elapsed < antigravityMinFetchInterval {
 			return fmt.Sprintf("last refresh %s ago (min interval %s)",
-				elapsed.Round(time.Second), antigravityMinFetchInterval), true
+				elapsed.Round(time.Second), antigravityMinFetchInterval), false
 		}
 	}
 	return "", false
@@ -120,8 +122,7 @@ func antigravityFetchHold(now time.Time) (string, bool) {
 
 // serveAntigravityCachedUsage turns the last good buckets into a result while
 // the live fetch is on hold. Mirrors lastGoodClaudeUsage.
-func serveAntigravityCachedUsage(base UsageResult, now time.Time, holdReason string) (UsageResult, bool) {
-	entry := readAntigravityUsageCache()
+func serveAntigravityCachedUsage(base UsageResult, entry antigravityUsageCacheEntry, now time.Time, holdReason string) (UsageResult, bool) {
 	if len(entry.Buckets) == 0 {
 		return base, false
 	}
@@ -131,7 +132,9 @@ func serveAntigravityCachedUsage(base UsageResult, now time.Time, holdReason str
 	}
 
 	result := base
-	result.Status = "ok"
+	if !result.AuthRequired {
+		result.Status = "ok"
+	}
 	result.Source = "cache"
 	result.Unit = "percent"
 	result.Limit = "100"
@@ -173,14 +176,19 @@ var antigravityAuthFailureMarkers = []string{
 	"silent auth failed",
 	"cannot complete interactive login",
 	"no controlling terminal",
+	"authentication required",
 	"authentication failed",
 	"login required",
 	"failed to open browser",
+	// `agy usage` (1.5.22+) when signed out: "Please sign in to view
+	// account usage. Launch the CLI without arguments to sign in."
+	"please sign in",
+	"sign in to view account usage",
 	"could not open browser automatically",
 	"oauth-callback",
 }
 
-// isAntigravityAuthFailure classifies an `agy --print /usage` run as an
+// isAntigravityAuthFailure classifies an `agy usage` run as an
 // auth failure when its combined output carries an auth-problem marker.
 func isAntigravityAuthFailure(output string, err error) bool {
 	combined := strings.ToLower(output)

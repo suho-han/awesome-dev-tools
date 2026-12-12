@@ -1,5 +1,7 @@
 # TODO / Issue Notes
 
+Updated: 2026-12-12
+
 This file tracks forward-looking ideas and follow-up improvements.
 
 ## Candidate priorities
@@ -7,9 +9,14 @@ This file tracks forward-looking ideas and follow-up improvements.
 Phased plan lives in [roadmap_2026-09-12.md](roadmap_2026-09-12.md); this file
 keeps the flat backlog.
 
-- strengthen real-environment E2E automation for Linux/Windows scheduling
+- verify on Linux and Windows that scheduled updates skip missing tools and
+  that scheduler query failures propagate to the CLI
+- verify launchd removal on a disposable macOS account and run the Swift
+  display tests with full Xcode
 - improve Cursor/OpenCode usage visibility (plan/reset timing)
 - extend monitor snapshot consumers (tray/widget UI)
+- retake the README menubar screenshots (`docs/images/`) from the next stable
+  release on `main`; they currently show a provisional `v0.1.12` label
 
 ## Future usage-provider candidates (researched 2026-09-12)
 

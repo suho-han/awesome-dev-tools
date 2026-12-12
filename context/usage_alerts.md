@@ -1,6 +1,12 @@
 # Usage Alerts Guide
 
+Updated: 2026-12-12
+
 When `oct usage --notify` or `usage_alert_enabled=true` is active, `oct` sends OS alerts on threshold breaches.
+
+If a notification fails, `oct usage` warns on stderr and still prints the
+report. Only successful deliveries start a cooldown. An unreadable or malformed
+state file stops alert processing and snooze changes until the file is repaired.
 
 ## Core configuration
 

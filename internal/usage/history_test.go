@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,9 @@ func TestAppendHistoryRoundTripAndPerm(t *testing.T) {
 	}
 	if got[0].Window != "" || got[0].Used != 42 || got[1].Window != "5h" || got[2].Window != "7d" {
 		t.Fatalf("unexpected samples %+v", got)
+	}
+	if runtime.GOOS == "windows" {
+		return // no POSIX permission bits to assert
 	}
 	fi, _ := os.Stat(path)
 	if fi.Mode().Perm() != 0600 {

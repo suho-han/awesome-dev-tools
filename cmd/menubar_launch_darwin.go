@@ -30,6 +30,10 @@ func launchSwiftMenubarHelper(detached bool) (bool, error) {
 		defer os.Remove(readyFile)
 	}
 
+	if bundle := menubarHelperBundlePath(launch.Executable); bundle != "" {
+		return true, openMenubarHelperBundle(bundle, execPath, readyFile, searched)
+	}
+
 	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	if err != nil {
 		return true, err
@@ -62,4 +66,32 @@ func launchSwiftMenubarHelper(detached bool) (bool, error) {
 	}
 	fmt.Println("oct menubar ready")
 	return true, nil
+}
+
+// openMenubarHelperBundle launches the bundled helper through LaunchServices
+// rather than as a child of this process. A direct child would be
+// attributed to whatever app hosts the calling terminal, and macOS would
+// file the status item under that app's "Allow in Menu Bar" entry (see
+// menubar_bundle.go). `open` makes the helper its own responsible process.
+// -n always starts a new instance (callers already resolved the single-
+// instance policy, and --env only reaches a fresh launch); -g keeps focus
+// where it is.
+func openMenubarHelperBundle(bundle, octPath, readyFile string, searched []string) error {
+	args := []string{"-n", "-g", bundle, "--env", "OCT_MENUBAR_OCT_PATH=" + octPath}
+	if readyFile != "" {
+		args = append(args, "--env", menubarReadyEnvKey+"="+readyFile)
+	}
+	if out, err := exec.Command("/usr/bin/open", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("swift menubar helper launch failed (%s): %v: %s", strings.Join(searched, ", "), err, strings.TrimSpace(string(out)))
+	}
+	if readyFile == "" {
+		return nil
+	}
+	// Not our child, so there is no exit to watch: a helper that dies
+	// before signalling ready surfaces as the timeout.
+	if err := waitForMenubarReady(readyFile, nil, 10*time.Second); err != nil {
+		return err
+	}
+	fmt.Println("oct menubar ready")
+	return nil
 }

@@ -32,7 +32,11 @@ func (l *Linux) Enable(task Task, interval string, hour int) error {
 	}
 
 	cronExpr := cronExpression(interval, hour)
-	cronEntry := fmt.Sprintf("%s %s %s >> %s 2>&1 %s", cronExpr, shellQuote(binPath), shellQuote(cfg.Command), shellQuote(logPath), cronMarker(task))
+	command := shellQuote(cfg.Command)
+	for _, arg := range cfg.Args {
+		command += " " + shellQuote(arg)
+	}
+	cronEntry := fmt.Sprintf("%s %s %s >> %s 2>&1 %s", cronExpr, shellQuote(binPath), command, shellQuote(logPath), cronMarker(task))
 
 	// The list→modify→write cycle must hold the lock end to end, or two
 	// concurrent enables for different tasks can drop one entry.
@@ -79,8 +83,11 @@ func (l *Linux) Disable(task Task) error {
 	defer unlock()
 
 	out, err := linuxCrontabList()
-	if err != nil {
+	if isNoCrontabError(err) {
 		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("list crontab: %w", err)
 	}
 
 	lines := strings.Split(string(out), "\n")
@@ -102,16 +109,20 @@ func (l *Linux) Disable(task Task) error {
 
 	newCrontab := strings.Join(newLines, "\n") + "\n"
 	if len(newLines) == 0 {
-		return linuxCrontabRemove()
+		err = linuxCrontabRemove()
+	} else {
+		err = linuxCrontabWrite(newCrontab)
 	}
-
-	return linuxCrontabWrite(newCrontab)
+	if err != nil {
+		return err
+	}
+	return verifyDisabled(l, task)
 }
 
 func (l *Linux) Status(task Task) (string, error) {
 	out, err := linuxCrontabList()
-	if err != nil {
-		return "disabled", nil
+	if err != nil && !isNoCrontabError(err) {
+		return "", fmt.Errorf("list crontab: %w", err)
 	}
 	if strings.Contains(string(out), cronMarker(task)) {
 		return "enabled", nil

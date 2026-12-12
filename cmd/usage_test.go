@@ -109,18 +109,9 @@ func TestUsageCommandPrintsCompactRemainingOutput(t *testing.T) {
 	}
 	defer func() { usageFetcher = orig }()
 
-	cmd := *usageCmd
-	cmd.SetArgs([]string{"--compact"})
-	if err := cmd.Flags().Set("compact", "true"); err != nil {
-		t.Fatalf("set compact flag failed: %v", err)
-	}
-	// The flag set is shared across in-process runs; clear --format so an
-	// earlier format test cannot override --compact.
-	if err := cmd.Flags().Set("format", ""); err != nil {
-		t.Fatalf("reset format flag failed: %v", err)
-	}
+	usageFlagSetter(t, "--compact")(t)
 	out := captureCommandStdout(t, func() {
-		if err := cmd.RunE(&cmd, nil); err != nil {
+		if err := usageCmd.RunE(usageCmd, nil); err != nil {
 			t.Fatalf("usage --compact returned error: %v", err)
 		}
 	})
@@ -170,9 +161,8 @@ func TestUsageCommandReturnsErrorForJSONFetchFailure(t *testing.T) {
 	}
 	defer func() { usageFetcher = orig }()
 
-	cmd := *usageCmd
-	cmd.SetArgs([]string{"--json"})
-	err := cmd.RunE(&cmd, nil)
+	usageFlagSetter(t, "--json")(t)
+	err := usageCmd.RunE(usageCmd, nil)
 	if err == nil || !contains(err.Error(), "fetch usage") {
 		t.Fatalf("expected fetch usage error, got %v", err)
 	}
@@ -180,7 +170,7 @@ func TestUsageCommandReturnsErrorForJSONFetchFailure(t *testing.T) {
 
 func TestUsageCommandHistoryAndTrend(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	isolateTestHome(t, home)
 	t.Setenv("OCT_USAGE_HISTORY", "")
 	histPath := filepath.Join(home, ".oct", "state", "usage-history.jsonl")
 
@@ -201,11 +191,6 @@ func TestUsageCommandHistoryAndTrend(t *testing.T) {
 	}
 	run := func(args ...string) string {
 		return runUsageWithFormat(t, func(t *testing.T) {
-			for _, n := range []string{"no-history", "no-trend"} {
-				f := usageCmd.Flags().Lookup(n)
-				f.Value.Set("false")
-				f.Changed = false
-			}
 			usageFlagSetter(t, args...)(t)
 		})
 	}

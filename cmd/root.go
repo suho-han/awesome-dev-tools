@@ -22,7 +22,7 @@ var rootCmd = &cobra.Command{
 	Use:     "oct",
 	Short:   "One binary that organizes your AI coding CLIs",
 	Long:    `One binary that organizes your AI coding CLIs — update them all, watch every quota plan, schedule the maintenance.`,
-	Version: "0.1.11",
+	Version: "0.1.11-beta.6",
 	CompletionOptions: cobra.CompletionOptions{
 		DisableDefaultCmd: true,
 	},
@@ -189,7 +189,7 @@ Simply type oct help [path to command] for full details.`,
 }
 
 func reorderRootCommands() {
-	preferred := []string{"usage", "monitor", "menubar", "config", "alert", "schedule", "update", "agent-update", "session-refresh", "doctor", "release-doctor", "help"}
+	preferred := []string{"usage", "monitor", "menubar", "config", "alert", "schedule", "update", "agent-update", "session-refresh", "doctor", "release-doctor", "completion", "help"}
 	current := rootCmd.Commands()
 	if len(current) == 0 {
 		return

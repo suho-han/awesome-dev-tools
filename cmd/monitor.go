@@ -51,20 +51,21 @@ one-shot text: no screen clearing and no control hints.`,
 		interactive := monitorIsTTY()
 
 		runOnce := func() {
-			results, err := usage.GetUsage(cmd.Context())
+			results, err := usageFetcher(cmd.Context())
 			now := time.Now()
 			if err != nil {
 				// Transient fetch failure: report and keep the loop alive.
 				fmt.Fprintf(cmd.ErrOrStderr(), "[%s] error: %v\n", now.Format("2006-01-02 15:04:05"), err)
 				return
 			}
+			visible := results
 			if strings.TrimSpace(sortBy) != "" {
-				results = sortMonitorResults(results, sortBy, desc)
+				visible = sortMonitorResults(results, sortBy, desc)
 			}
-			if top > 0 && top < len(results) {
-				results = results[:top]
+			if top > 0 && top < len(visible) {
+				visible = visible[:top]
 			}
-			printMonitorScreen(results, now, compact, interactive)
+			printMonitorScreen(visible, now, compact, interactive)
 			if !usage.HistoryDisabledByEnv() {
 				if err := usage.AppendHistory("", results, now); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "history write error: %v\n", err)
@@ -76,16 +77,20 @@ one-shot text: no screen clearing and no control hints.`,
 		}
 
 		runOnce()
-		if once {
+		if once || !interactive {
 			return nil
 		}
 
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		for range ticker.C {
-			runOnce()
+		for {
+			select {
+			case <-cmd.Context().Done():
+				return cmd.Context().Err()
+			case <-ticker.C:
+				runOnce()
+			}
 		}
-		return nil
 	},
 }
 

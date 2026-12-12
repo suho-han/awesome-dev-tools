@@ -7,8 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/viper"
@@ -19,7 +22,7 @@ func TestPrintJSON_SummarySchemaAndCounts(t *testing.T) {
 		{Provider: "alpha", Plan: "plus", PlanSource: "codex auth.jwt id_token", Status: "ok", Used: "10"},
 		{Provider: "beta", Status: "ok", Used: "n/a"},                                          // warn: no numeric usage
 		{Provider: "cursor", Status: "ok", Used: "0", Message: "No data: No local logs found"}, // warn: zero with not-found signal
-		{Provider: "delta", Status: "warn", Used: "0", Message: "Partial: weekly bucket only"},
+		{Provider: "delta", Status: "warn", AuthRequired: true, Used: "0", Message: "Authentication required"},
 		{Provider: "gamma", Status: "error", Used: "n/a"},
 	}
 
@@ -60,6 +63,12 @@ func TestPrintJSON_SummarySchemaAndCounts(t *testing.T) {
 	}
 	if payload.Results[0]["plan_source"] != "codex auth.jwt id_token" {
 		t.Fatalf("expected compact JSON to include plan_source, got %+v", payload.Results[0])
+	}
+	if payload.Results[3]["auth_required"] != true {
+		t.Fatalf("authentication warning lost its reconnect signal: %+v", payload.Results[3])
+	}
+	if _, ok := payload.Results[4]["auth_required"]; ok {
+		t.Fatalf("unrelated error should not request a login: %+v", payload.Results[4])
 	}
 }
 
@@ -225,6 +234,64 @@ func TestRenderTableShowsRemainingForPercentBuckets(t *testing.T) {
 	}
 }
 
+func TestRenderTableShowsAllAntigravityModelBuckets(t *testing.T) {
+	t.Setenv("OCT_NO_ICONS", "1")
+	t.Setenv("COLUMNS", "100")
+
+	future5h := time.Now().Add(2*time.Hour + 15*time.Minute).UTC().Format(time.RFC3339)
+	future7d := time.Now().Add(6*24*time.Hour + 20*time.Hour).UTC().Format(time.RFC3339)
+
+	var buf bytes.Buffer
+	RenderTable(&buf, []UsageResult{{
+		Provider: "antigravity",
+		Status:   "ok",
+		Used:     "64.0",
+		Limit:    "100",
+		Unit:     "percent",
+		Source:   "agy-cli",
+		Message:  "Usage parsed from agy usage",
+		Buckets: map[string]string{
+			"model:Claude/GPT 5h":     "64.0",
+			"model:Claude/GPT 7d":     "32.0",
+			"model:Gemini 4 Argon 7d": "0.0",
+			"model:Gemini 5h":         "56.0",
+			"model:Gemini 7d":         "18.0",
+		},
+		BucketResets: map[string]string{
+			"model:Claude/GPT 5h":     future5h,
+			"model:Claude/GPT 7d":     future7d,
+			"model:Gemini 4 Argon 7d": future7d,
+			"model:Gemini 5h":         future5h,
+			"model:Gemini 7d":         future7d,
+		},
+	}})
+
+	ansiRe := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	out := ansiRe.ReplaceAllString(buf.String(), "")
+	for _, want := range []string{
+		"Claude/GPT 5h 36.0% left (resets in ",
+		"Claude/GPT 7d 68.0% left (resets in ",
+		"Gemini 4 Argon 7d 100.0% left (resets in ",
+		"Gemini 5h 44.0% left (resets in ",
+		"Gemini 7d 82.0% left (resets in ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in rendered table, got:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "...") {
+		t.Fatalf("expected no truncation in Antigravity card, got:\n%s", out)
+	}
+
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	wantWidth := utf8.RuneCountInString(lines[0])
+	for i, line := range lines {
+		if got := utf8.RuneCountInString(line); got != wantWidth {
+			t.Fatalf("line %d rune width = %d, want %d: %q", i, got, wantWidth, line)
+		}
+	}
+}
+
 func TestUsageSummaryDisplayInvertsQuotaBucket(t *testing.T) {
 	// Copilot-style result: percent inversion doesn't apply to r.Used/r.Unit
 	// (a raw AIC count), but the pre-computed "quota" bucket is still a
@@ -240,6 +307,22 @@ func TestUsageSummaryDisplayInvertsQuotaBucket(t *testing.T) {
 
 	if got, want := usageSummaryDisplay(r), "117/200 AIC (41.7% left)"; got != want {
 		t.Fatalf("usageSummaryDisplay = %q, want %q", got, want)
+	}
+}
+
+func TestUsageSummaryDisplayShowsScopedWeeklyAfterSevenDay(t *testing.T) {
+	r := UsageResult{
+		Provider: "claude-code",
+		Used:     "1.0",
+		Unit:     "percent",
+		Buckets:  map[string]string{"5h": "1.0", "7d": "0.0", "7d:Fable": "12.5"},
+	}
+	if got, want := usageSummaryDisplay(r), "5h 99.0% left · 7d 100.0% left · Fable 87.5% left"; got != want {
+		t.Fatalf("usageSummaryDisplay = %q, want %q", got, want)
+	}
+	// The card puts the scoped window on its own line so it is never truncated.
+	if got, want := usageSummaryLines(r), []string{"5h 99.0% left · 7d 100.0% left", "Fable 87.5% left"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("usageSummaryLines = %q, want %q", got, want)
 	}
 }
 
@@ -345,5 +428,34 @@ func TestSelectedStandaloneNames(t *testing.T) {
 	got = SelectedStandaloneNames()
 	if len(got) != 0 {
 		t.Fatalf("SelectedStandaloneNames = %v, want empty", got)
+	}
+}
+
+// Shared with UsageSnapshotTests.swift so both displays agree on ordering,
+// remaining percentages, and the weekly preference for Codex.
+func TestSharedUsageDisplay(t *testing.T) {
+	data, err := os.ReadFile("../../testdata/usage-display.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Results  []UsageResult
+		Expected struct {
+			Title   string
+			Metrics [][]string
+		}
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if got := CompactTitle(fixture.Results); got != fixture.Expected.Title {
+		t.Errorf("title=%q, want %q", got, fixture.Expected.Title)
+	}
+	var metrics [][]string
+	for _, result := range fixture.Results {
+		metrics = append(metrics, strings.Split(strings.ReplaceAll(usageSummaryDisplay(result), "% left", "%"), " · "))
+	}
+	if !reflect.DeepEqual(metrics, fixture.Expected.Metrics) {
+		t.Errorf("metrics=%v, want %v", metrics, fixture.Expected.Metrics)
 	}
 }
