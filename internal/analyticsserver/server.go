@@ -64,6 +64,7 @@ type Service struct {
 	db           *sql.DB
 	rate         rateLimiter
 	feedbackRate rateLimiter
+	reportRate   rateLimiter
 	clearCSRF    string
 }
 
@@ -132,6 +133,12 @@ func Open(path string) (*Service, error) {
 		  message TEXT NOT NULL
 		)`,
 		"CREATE INDEX IF NOT EXISTS feedback_by_received_at ON feedback(received_at)",
+		`CREATE TABLE IF NOT EXISTS feedback_attachments (
+		  feedback_id INTEGER PRIMARY KEY,
+		  received_at TEXT NOT NULL,
+		  data BLOB NOT NULL
+		)`,
+		"CREATE INDEX IF NOT EXISTS feedback_attachments_by_received_at ON feedback_attachments(received_at)",
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			db.Close()
@@ -143,7 +150,7 @@ func Open(path string) (*Service, error) {
 		db.Close()
 		return nil, errors.New("cannot initialize dashboard action")
 	}
-	s := &Service{db: db, clearCSRF: hex.EncodeToString(secret[:])}
+	s := &Service{db: db, clearCSRF: hex.EncodeToString(secret[:]), reportRate: rateLimiter{limit: maxReportsPerMinute}}
 	if err := s.Prune(); err != nil {
 		db.Close()
 		return nil, errors.New("cannot prune expired analytics events")
@@ -153,7 +160,8 @@ func Open(path string) (*Service, error) {
 
 func (s *Service) Close() error { return s.db.Close() }
 
-// Prune removes events, installation observations and feedback older than 90 days.
+// Prune removes events, installation observations, feedback and feedback log
+// bundles older than 90 days.
 // The executable runs this on startup and each day.
 func (s *Service) Prune() error {
 	cutoff := time.Now().UTC().Add(-90 * 24 * time.Hour).Format(time.RFC3339)
@@ -161,6 +169,9 @@ func (s *Service) Prune() error {
 		return err
 	}
 	if _, err := s.db.Exec("DELETE FROM installations WHERE last_seen < ?", cutoff); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec("DELETE FROM feedback_attachments WHERE received_at < ?", cutoff); err != nil {
 		return err
 	}
 	_, err := s.db.Exec("DELETE FROM feedback WHERE received_at < ?", cutoff)
@@ -191,6 +202,10 @@ func (s *Service) IngestHandler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path == "/v1/feedback" {
 			s.ingestFeedback(w, r)
+			return
+		}
+		if r.URL.Path == "/v1/feedback/report" {
+			s.ingestFeedbackReport(w, r)
 			return
 		}
 		if r.URL.Path != "/v1/events" {
@@ -404,6 +419,8 @@ type rateLimiter struct {
 	mu    sync.Mutex
 	until time.Time
 	count int
+	// limit is the per-minute quota; zero means 120.
+	limit int
 }
 
 func (l *rateLimiter) allow() bool {
@@ -414,7 +431,11 @@ func (l *rateLimiter) allow() bool {
 		l.until = now.Add(time.Minute)
 		l.count = 0
 	}
-	if l.count >= 120 {
+	limit := l.limit
+	if limit <= 0 {
+		limit = 120
+	}
+	if l.count >= limit {
 		return false
 	}
 	l.count++

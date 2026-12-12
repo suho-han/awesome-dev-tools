@@ -48,6 +48,13 @@ release binaries ──POST /v1/events,/v1/feedback──▶ Cloudflare DNS (A r
 ssh gcp-free-ops "sudo sqlite3 /var/lib/oct-analytics/analytics.sqlite \
   'SELECT received_at, message FROM feedback ORDER BY id DESC;'"
 
+# Log bundles from `oct feedback` (feedback_attachments: feedback_id, received_at, data)
+ssh gcp-free-ops "sudo sqlite3 /var/lib/oct-analytics/analytics.sqlite \
+  'SELECT f.id, f.received_at, length(a.data) FROM feedback f JOIN feedback_attachments a ON a.feedback_id = f.id ORDER BY f.id DESC;'"
+ssh gcp-free-ops "sudo sqlite3 /var/lib/oct-analytics/analytics.sqlite \
+  \"SELECT writefile('/tmp/oct-feedback-<id>.zip', data) FROM feedback_attachments WHERE feedback_id = <id>;\"" \
+  && scp gcp-free-ops:/tmp/oct-feedback-<id>.zip . && ssh gcp-free-ops "sudo rm /tmp/oct-feedback-<id>.zip"
+
 # Dashboard (tailnet only)
 ssh -N -L 8844:127.0.0.1:8844 gcp-free-ops   # then open http://127.0.0.1:8844/oct-analytics
 
@@ -55,6 +62,15 @@ ssh -N -L 8844:127.0.0.1:8844 gcp-free-ops   # then open http://127.0.0.1:8844/o
 ssh gcp-free-ops "systemctl status oct-analytics caddy"
 ssh gcp-free-ops "journalctl -u oct-analytics -u caddy -n 50"
 ```
+
+`POST /v1/feedback/report` (added for `oct feedback`) takes multipart/form-data
+with exactly two parts in order: `message` (text, same rules as `/v1/feedback`)
+and `logs` (a zip of at most 1 MiB, structure-checked but never extracted). It
+stores the message in `feedback` and the zip in `feedback_attachments` in one
+transaction, has its own 10/minute quota, and is pruned with the 90-day
+retention. CLI releases fall back to text-only `/v1/feedback` when this route
+returns 404, so the collector must be upgraded before log uploads land; the
+`ReadTimeout` of 10s bounds how slow an uploading client may be.
 
 Upgrade the collector: rebuild locally
 (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/oct-analytics-server`),

@@ -49,7 +49,7 @@ func (s *Service) ingestFeedback(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, ok := fields["message"]
 	var message string
-	if !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &message) != nil || !utf8.ValidString(message) || len(message) > maxFeedbackBytes || strings.TrimSpace(message) == "" {
+	if !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &message) != nil || !validFeedbackMessage(message) {
 		invalid()
 		return
 	}
@@ -58,4 +58,8 @@ func (s *Service) ingestFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func validFeedbackMessage(message string) bool {
+	return utf8.ValidString(message) && len(message) <= maxFeedbackBytes && strings.TrimSpace(message) != ""
 }
