@@ -15,6 +15,7 @@ import (
 
 func runStatusline(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
+	viperResetForTest(t)
 	for _, c := range []*cobra.Command{statuslineCmd, statuslineInstallCmd} {
 		c.Flags().VisitAll(func(f *pflag.Flag) { _ = f.Value.Set(f.DefValue); f.Changed = false })
 	}

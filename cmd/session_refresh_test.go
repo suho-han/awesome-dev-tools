@@ -12,6 +12,8 @@ import (
 )
 
 func TestSessionRefreshJSONModeEmitsStructuredResultsAndUsage(t *testing.T) {
+	viperResetForTest(t)
+	cfgFile = writeTempConfig(t)
 	origRun := sessionRefreshRun
 	origGetUsage := sessionRefreshGetUsage
 	t.Cleanup(func() {

@@ -1,5 +1,7 @@
 # Local Test Guide
 
+Updated: 2026-12-12
+
 ## Quick run
 
 Currently recommended local Go toolchain: `go1.26.4` (`~/.local/go`)
@@ -25,8 +27,14 @@ go build -o oct main.go
 
 ```bash
 GOTOOLCHAIN=auto go test ./...
+GOTOOLCHAIN=auto go test -race -shuffle=on ./...
 GOTOOLCHAIN=auto go test -cover ./...
 ```
+
+To replay an order-dependent failure, replace `on` with the reported shuffle
+seed. The CLI and Swift menu bar share [usage-display.json](../testdata/usage-display.json).
+Run `go test ./internal/usage -run TestSharedUsageDisplay` and, on macOS with
+Xcode, `swift test --package-path macos/OctMenubar --filter testSharedUsageDisplay`.
 
 ## API mock / endpoint testing
 

@@ -28,22 +28,18 @@ func runUsageWithFormat(t *testing.T, setFlags func(*testing.T)) string {
 func usageFlagSetter(t *testing.T, args ...string) func(*testing.T) {
 	t.Helper()
 	return func(t *testing.T) {
-		for _, name := range []string{"json", "compact", "from-snapshot"} {
-			if f := usageCmd.Flags().Lookup(name); f != nil {
-				if err := f.Value.Set("false"); err != nil {
+		cmd := usageCmd
+		reset := func() {
+			for _, name := range []string{"json", "compact", "from-snapshot", "format", "snapshot-path", "no-history", "no-trend", "notify"} {
+				f := cmd.Flags().Lookup(name)
+				if err := f.Value.Set(f.DefValue); err != nil {
 					t.Fatalf("reset --%s: %v", name, err)
 				}
 				f.Changed = false
 			}
 		}
-		if f := usageCmd.Flags().Lookup("format"); f != nil {
-			if err := f.Value.Set(""); err != nil {
-				t.Fatalf("reset --format: %v", err)
-			}
-			f.Changed = false
-		}
-		cmd := usageCmd
-		cmd.SetArgs(args)
+		reset()
+		t.Cleanup(reset)
 		if err := cmd.Flags().Parse(args); err != nil {
 			t.Fatalf("parse flags %v: %v", args, err)
 		}
