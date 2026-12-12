@@ -1,6 +1,11 @@
 # Always-on Monitoring Guide
 
+Updated: 2026-12-12
+
 `oct monitor` refreshes provider usage continuously in a terminal view.
+When stdout is piped or redirected, it prints one screen and exits.
+Sorting and `--top` affect only the screen. Snapshots and history retain
+the full set of collected providers.
 
 ## Basic usage
 
