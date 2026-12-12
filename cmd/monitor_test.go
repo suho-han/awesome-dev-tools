@@ -1,12 +1,14 @@
 package cmd
 
 import (
+	"context"
 	"io"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
 )
 
@@ -220,5 +222,40 @@ func TestPrintMonitorScreenInteractiveVsPiped(t *testing.T) {
 	}
 	if !strings.Contains(interactive, "Ctrl+C to stop") {
 		t.Fatalf("interactive output should hint Ctrl+C, got: %q", interactive)
+	}
+}
+
+func TestMonitorPipeKeepsFullSnapshotAndHistory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OCT_USAGE_HISTORY", "1")
+	oldTTY, oldFetch := monitorIsTTY, usageFetcher
+	t.Cleanup(func() { monitorIsTTY, usageFetcher = oldTTY, oldFetch })
+	monitorIsTTY = func() bool { return false }
+	calls := 0
+	usageFetcher = func(context.Context) ([]usage.UsageResult, error) {
+		calls++
+		return []usage.UsageResult{{Provider: "first", Unit: "percent", Used: "10"}, {Provider: "second", Unit: "percent", Used: "90"}}, nil
+	}
+	cmd := &cobra.Command{}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	cmd.SetContext(ctx)
+	cmd.Flags().Int("top", 1, "")
+	cmd.Flags().String("sort-by", "used", "")
+	cmd.Flags().Bool("desc", true, "")
+	var err error
+	out := captureStdout(t, func() { err = monitorCmd.RunE(cmd, nil) })
+	if err != nil || calls != 1 || strings.Contains(out, "first") || !strings.Contains(out, "second") {
+		t.Fatalf("calls=%d err=%v output=%q", calls, err, out)
+	}
+	snap, err := usage.LoadSnapshot("")
+	if err != nil || len(snap.Results) != 2 || snap.Results[0].Provider != "first" {
+		t.Fatalf("snapshot=%v err=%v", snap, err)
+	}
+	history, err := usage.LoadHistory("")
+	if err != nil || len(history) != 2 {
+		t.Fatalf("history=%v err=%v", history, err)
 	}
 }
