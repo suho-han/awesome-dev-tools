@@ -671,11 +671,29 @@ func tablePlanLabel(plan string) string {
 
 // usageSummaryLines splits the quota summary across card lines: providers
 // with per-model buckets (Antigravity) get one line per bucket so none are
-// truncated; everything else stays a single line.
+// truncated, and model-scoped weekly buckets (Claude's Fable window) go on
+// their own line under the 5h/7d/1m line; everything else stays one line.
 func usageSummaryLines(r UsageResult) []string {
 	for _, bucket := range []string{"5h", "7d", "1m"} {
 		if _, ok := visibleBucketValue(r, bucket); ok {
-			return []string{usageSummaryDisplay(r)}
+			scoped := ScopedWeeklyBucketKeys(r)
+			if len(scoped) == 0 {
+				return []string{usageSummaryDisplay(r)}
+			}
+			timeOnly := r
+			timeOnly.Buckets = make(map[string]string, len(r.Buckets))
+			for key, value := range r.Buckets {
+				if !strings.HasPrefix(key, ScopedWeeklyBucketPrefix) {
+					timeOnly.Buckets[key] = value
+				}
+			}
+			lines := []string{usageSummaryDisplay(timeOnly)}
+			for _, key := range scoped {
+				if val, ok := visibleBucketValue(r, key); ok {
+					lines = append(lines, ScopedWeeklyBucketLabel(key)+" "+val)
+				}
+			}
+			return lines
 		}
 	}
 	if modelParts := modelBucketDisplays(r); len(modelParts) > 0 {
@@ -691,6 +709,11 @@ func usageSummaryDisplay(r UsageResult) string {
 	}
 	if val, ok := visibleBucketValue(r, "7d"); ok {
 		parts = append(parts, "7d "+val)
+	}
+	for _, key := range ScopedWeeklyBucketKeys(r) {
+		if val, ok := visibleBucketValue(r, key); ok {
+			parts = append(parts, ScopedWeeklyBucketLabel(key)+" "+val)
+		}
 	}
 	if val, ok := visibleBucketValue(r, "1m"); ok {
 		parts = append(parts, "1m "+val)
@@ -834,6 +857,29 @@ func compactDuration(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dm", mins)
 	}
+}
+
+// ScopedWeeklyBucketPrefix marks a model-scoped weekly window, such as
+// Claude's "7d:Fable" bucket. It sits next to the all-models "7d" bucket and
+// is displayed under the model name alone.
+const ScopedWeeklyBucketPrefix = "7d:"
+
+// ScopedWeeklyBucketKeys returns the result's model-scoped weekly bucket keys
+// in a stable order.
+func ScopedWeeklyBucketKeys(r UsageResult) []string {
+	var keys []string
+	for key := range r.Buckets {
+		if strings.HasPrefix(key, ScopedWeeklyBucketPrefix) && len(key) > len(ScopedWeeklyBucketPrefix) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// ScopedWeeklyBucketLabel is the display label of a scoped weekly bucket key.
+func ScopedWeeklyBucketLabel(key string) string {
+	return strings.TrimPrefix(key, ScopedWeeklyBucketPrefix)
 }
 
 func modelBucketDisplays(r UsageResult) []string {

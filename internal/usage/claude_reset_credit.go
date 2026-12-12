@@ -98,6 +98,48 @@ func parseClaudeResetCredits(raw, limits json.RawMessage, now time.Time) (*int, 
 	return &count, details
 }
 
+type claudeScopedWeeklyWindow struct {
+	Model    string
+	Used     float64
+	ResetsAt string
+}
+
+// claudeScopedWeeklyWindows reads the model-scoped weekly limits (e.g. the
+// Fable weekly window) from the OAuth usage "limits" array. Entries without a
+// model name or a percentage are skipped.
+func claudeScopedWeeklyWindows(raw json.RawMessage) []claudeScopedWeeklyWindow {
+	var limits []struct {
+		Kind           string   `json:"kind"`
+		Percent        *float64 `json:"percent"`
+		PercentPrecise *float64 `json:"percent_precise"`
+		ResetsAt       string   `json:"resets_at"`
+		Scope          struct {
+			Model struct {
+				DisplayName string `json:"display_name"`
+			} `json:"model"`
+		} `json:"scope"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &limits) != nil {
+		return nil
+	}
+	var out []claudeScopedWeeklyWindow
+	for _, limit := range limits {
+		name := strings.TrimSpace(limit.Scope.Model.DisplayName)
+		if limit.Kind != "weekly_scoped" || name == "" {
+			continue
+		}
+		used := limit.PercentPrecise
+		if used == nil {
+			used = limit.Percent
+		}
+		if used == nil {
+			continue
+		}
+		out = append(out, claudeScopedWeeklyWindow{Model: name, Used: *used, ResetsAt: strings.TrimSpace(limit.ResetsAt)})
+	}
+	return out
+}
+
 func claudeScopedWeeklyModel(raw json.RawMessage) string {
 	var limits []struct {
 		Kind  string `json:"kind"`

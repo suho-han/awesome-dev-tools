@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -153,6 +154,99 @@ func TestFetchClaudeUsageBuckets(t *testing.T) {
 	}
 }
 
+// Right after a weekly reset the API reports an active window at 0%. That is
+// a real "100% left" reading and must stay a bucket; dropping it left Claude
+// with no 5h/7d quota at all whenever reset credits skipped the CLI fallback.
+func TestFetchClaudeUsageKeepsZeroUtilizationWindows(t *testing.T) {
+	inventory := `"cedar_ember":{"eligible":true,"grants":[{"label":"Launch","resets_left":1,"clears":["five_hour","seven_day"]}]}`
+	cases := []struct {
+		name        string
+		body        string
+		wantUsed    string
+		wantBuckets map[string]string
+		wantResets  map[string]string
+	}{
+		{
+			name: "weekly reset to zero",
+			body: `{"five_hour":{"utilization":1.0,"resets_at":"2099-12-12T08:50:00+00:00"},"seven_day":{"utilization":0.0,"resets_at":"2099-12-18T23:00:00+00:00"},` +
+				`"limits":[{"kind":"session","percent":1,"resets_at":"2099-12-12T08:50:00+00:00","scope":null},` +
+				`{"kind":"weekly_scoped","percent":0,"percent_precise":12.5,"resets_at":"2099-12-18T23:00:00+00:00","scope":{"model":{"id":null,"display_name":"Fable"}}}],` + inventory + `}`,
+			wantUsed:    "1.0",
+			wantBuckets: map[string]string{"5h": "1.0", "7d": "0.0", "7d:Fable": "12.5"},
+			wantResets:  map[string]string{"5h": "2099-12-12T08:50:00+00:00", "7d": "2099-12-18T23:00:00+00:00", "7d:Fable": "2099-12-18T23:00:00+00:00"},
+		},
+		{
+			name:        "both windows at zero",
+			body:        `{"five_hour":{"utilization":0,"resets_at":"2099-12-12T08:50:00+00:00"},"seven_day":{"utilization":0},` + inventory + `}`,
+			wantUsed:    "0.0",
+			wantBuckets: map[string]string{"5h": "0.0", "7d": "0.0"},
+			wantResets:  map[string]string{"5h": "2099-12-12T08:50:00+00:00"},
+		},
+		{
+			name:        "null windows stay absent",
+			body:        `{"five_hour":null,"seven_day":{"utilization":null},` + inventory + `}`,
+			wantUsed:    "0",
+			wantBuckets: map[string]string{},
+			wantResets:  map[string]string{},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			origCachePath := claudeUsageCachePath
+			claudeUsageCachePath = func() string { return filepath.Join(tmp, "claude-usage.json") }
+			t.Cleanup(func() { claudeUsageCachePath = origCachePath })
+			oldClient := netclient.DefaultClient.HTTPClient
+			oldRetries := netclient.DefaultClient.MaxRetries
+			t.Cleanup(func() {
+				netclient.DefaultClient.HTTPClient = oldClient
+				netclient.DefaultClient.MaxRetries = oldRetries
+			})
+
+			t.Setenv("CLAUDE_API_TOKEN", "dummy-token-"+tc.name)
+			stubClaudeResetVersion(t)
+			netclient.DefaultClient.HTTPClient = &http.Client{
+				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(tc.body)),
+						Header:     make(http.Header),
+					}, nil
+				}),
+			}
+			netclient.DefaultClient.MaxRetries = 0
+
+			result := FetchClaudeUsage(t.Context())
+			if result.Status != "ok" || result.Source != "oauth" {
+				t.Fatalf("expected ok oauth result, got status=%s source=%s message=%s", result.Status, result.Source, result.Message)
+			}
+			if result.Used != tc.wantUsed {
+				t.Fatalf("used = %q, want %q", result.Used, tc.wantUsed)
+			}
+			if !reflect.DeepEqual(result.Buckets, tc.wantBuckets) {
+				t.Fatalf("buckets = %v, want %v", result.Buckets, tc.wantBuckets)
+			}
+			if !reflect.DeepEqual(result.BucketResets, tc.wantResets) {
+				t.Fatalf("bucket resets = %v, want %v", result.BucketResets, tc.wantResets)
+			}
+		})
+	}
+}
+
+func TestParseClaudeCLIUsageKeepsScopedWeeklySeparate(t *testing.T) {
+	out := "Current session: 3% used · resets Dec 12 at 5:50pm (Asia/Seoul)\n" +
+		"Current week (all models): 20% used · resets Dec 19 at 8am (Asia/Seoul)\n" +
+		"Current week (Fable): 7.5% used · resets Dec 19 at 8am (Asia/Seoul)\n"
+	got := map[string]float64{}
+	for _, window := range parseClaudeCLIUsage(out) {
+		got[window.Bucket] = window.Used
+	}
+	want := map[string]float64{"5h": 3, "7d": 20, "7d:Fable": 7.5}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("windows = %v, want %v", got, want)
+	}
+}
+
 func stubClaudeResetVersion(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
@@ -257,7 +351,8 @@ func TestFetchClaudeUsageRateLimitedBuckets(t *testing.T) {
 			"fetchedAtMs": 1784687082111,
 			"utilization": {
 				"five_hour": {"utilization": 12, "resets_at": "2026-07-22T06:09:59Z"},
-				"seven_day": {"utilization": 41, "resets_at": "2026-07-24T22:59:59Z"}
+				"seven_day": {"utilization": 41, "resets_at": "2026-07-24T22:59:59Z"},
+				"limits": [{"kind": "weekly_scoped", "percent": 5, "resets_at": "2026-07-24T22:59:59Z", "scope": {"model": {"display_name": "Fable"}}}]
 			}
 		}
 	}`
@@ -295,6 +390,9 @@ func TestFetchClaudeUsageRateLimitedBuckets(t *testing.T) {
 	}
 	if got := result.Buckets["7d"]; got != "41.0" {
 		t.Fatalf("expected 7d bucket 41.0, got %s", got)
+	}
+	if got := result.Buckets["7d:Fable"]; got != "5.0" {
+		t.Fatalf("expected Fable weekly bucket 5.0 from ~/.claude.json limits, got %s", got)
 	}
 }
 

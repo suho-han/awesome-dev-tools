@@ -253,17 +253,14 @@ func FetchClaudeUsage(ctx context.Context) UsageResult {
 		result.Message = fmt.Sprintf("Failed to read API response: %v", err)
 		return cache.withCachedResets(result, time.Now())
 	}
+	// Windows are pointers so an active window at 0% (e.g. right after the
+	// weekly reset) is kept as a "0.0" bucket instead of disappearing; only a
+	// null/absent window or utilization means the API has no such window.
 	var data struct {
-		FiveHour struct {
-			Utilization float64 `json:"utilization"`
-			ResetsAt    string  `json:"resets_at"`
-		} `json:"five_hour"`
-		SevenDay struct {
-			Utilization float64 `json:"utilization"`
-			ResetsAt    string  `json:"resets_at"`
-		} `json:"seven_day"`
-		ResetInventory json.RawMessage `json:"cedar_ember"`
-		Limits         json.RawMessage `json:"limits"`
+		FiveHour       *claudeCachedUsageWindow `json:"five_hour"`
+		SevenDay       *claudeCachedUsageWindow `json:"seven_day"`
+		ResetInventory json.RawMessage          `json:"cedar_ember"`
+		Limits         json.RawMessage          `json:"limits"`
 	}
 
 	if err := json.Unmarshal(body, &data); err != nil {
@@ -275,27 +272,36 @@ func FetchClaudeUsage(ctx context.Context) UsageResult {
 
 	result.Buckets = make(map[string]string)
 	result.BucketResets = make(map[string]string)
-	if data.FiveHour.Utilization > 0 {
-		result.Buckets["5h"] = fmt.Sprintf("%.1f", data.FiveHour.Utilization)
+	fiveHour, hasFiveHour := claudeWindowUtilization(data.FiveHour)
+	sevenDay, hasSevenDay := claudeWindowUtilization(data.SevenDay)
+	if hasFiveHour {
+		result.Buckets["5h"] = fmt.Sprintf("%.1f", fiveHour)
 		if data.FiveHour.ResetsAt != "" {
 			result.BucketResets["5h"] = data.FiveHour.ResetsAt
 		}
 	}
-	if data.SevenDay.Utilization > 0 {
-		result.Buckets["7d"] = fmt.Sprintf("%.1f", data.SevenDay.Utilization)
+	if hasSevenDay {
+		result.Buckets["7d"] = fmt.Sprintf("%.1f", sevenDay)
 		if data.SevenDay.ResetsAt != "" {
 			result.BucketResets["7d"] = data.SevenDay.ResetsAt
 		}
 	}
+	for _, scoped := range claudeScopedWeeklyWindows(data.Limits) {
+		key := ScopedWeeklyBucketPrefix + scoped.Model
+		result.Buckets[key] = fmt.Sprintf("%.1f", scoped.Used)
+		if scoped.ResetsAt != "" {
+			result.BucketResets[key] = scoped.ResetsAt
+		}
+	}
 	if osDebugEnabled() {
-		result.SourceDetail = fmt.Sprintf("five_hour=%.1f;seven_day=%.1f", data.FiveHour.Utilization, data.SevenDay.Utilization)
+		result.SourceDetail = fmt.Sprintf("five_hour=%.1f;seven_day=%.1f", fiveHour, sevenDay)
 	}
 
-	if data.FiveHour.Utilization > 0 {
-		result.Used = fmt.Sprintf("%.1f", data.FiveHour.Utilization)
+	if fiveHour > 0 {
+		result.Used = result.Buckets["5h"]
 		result.Message = "Usage fetched from Anthropic OAuth API (5h bucket)"
-	} else if data.SevenDay.Utilization > 0 {
-		result.Used = fmt.Sprintf("%.1f", data.SevenDay.Utilization)
+	} else if sevenDay > 0 {
+		result.Used = result.Buckets["7d"]
 		result.Message = "Usage fetched from Anthropic OAuth API (7d bucket)"
 	} else {
 		if result.ResetCredits == nil {
@@ -304,8 +310,17 @@ func FetchClaudeUsage(ctx context.Context) UsageResult {
 				return cache.withCachedResets(cliResult, now)
 			}
 		}
-		result.Used = "0"
-		result.Message = "No utilization reported by API"
+		switch {
+		case hasFiveHour:
+			result.Used = result.Buckets["5h"]
+			result.Message = "Usage fetched from Anthropic OAuth API (5h bucket)"
+		case hasSevenDay:
+			result.Used = result.Buckets["7d"]
+			result.Message = "Usage fetched from Anthropic OAuth API (7d bucket)"
+		default:
+			result.Used = "0"
+			result.Message = "No utilization reported by API"
+		}
 	}
 
 	result.Status = "ok"
@@ -396,7 +411,17 @@ func parseClaudeCLIUsageLine(line string) (claudeCLIUsageWindow, bool) {
 	case strings.HasPrefix(lower, "current session:"):
 		bucket = "5h"
 	case strings.HasPrefix(lower, "current week"):
+		// "Current week (all models)" is the 7d window; "Current week (Fable)"
+		// is a model-scoped weekly window and must not overwrite it.
 		bucket = "7d"
+		if open := strings.Index(trimmed, "("); open >= 0 {
+			if end := strings.Index(trimmed[open:], ")"); end > 0 {
+				scope := strings.TrimSpace(trimmed[open+1 : open+end])
+				if scope != "" && !strings.EqualFold(scope, "all models") {
+					bucket = ScopedWeeklyBucketPrefix + scope
+				}
+			}
+		}
 	default:
 		return claudeCLIUsageWindow{}, false
 	}
@@ -477,6 +502,7 @@ type claudeCachedUsageFile struct {
 		Utilization struct {
 			FiveHour *claudeCachedUsageWindow `json:"five_hour"`
 			SevenDay *claudeCachedUsageWindow `json:"seven_day"`
+			Limits   json.RawMessage          `json:"limits"`
 		} `json:"utilization"`
 	} `json:"cachedUsageUtilization"`
 }
@@ -484,6 +510,15 @@ type claudeCachedUsageFile struct {
 type claudeCachedUsageWindow struct {
 	Utilization *float64 `json:"utilization"`
 	ResetsAt    string   `json:"resets_at"`
+}
+
+// claudeWindowUtilization reports a window's utilization and whether the API
+// published that window at all; 0 with ok=true is a real "0% used".
+func claudeWindowUtilization(window *claudeCachedUsageWindow) (float64, bool) {
+	if window == nil || window.Utilization == nil {
+		return 0, false
+	}
+	return *window.Utilization, true
 }
 
 func fetchClaudeCachedUsage(base UsageResult, home string, reason string) (UsageResult, bool) {
@@ -516,6 +551,14 @@ func fetchClaudeCachedUsage(base UsageResult, home string, reason string) (Usage
 		result.Buckets["7d"] = fmt.Sprintf("%.1f", *sevenDay.Utilization)
 		if sevenDay.ResetsAt != "" {
 			result.BucketResets["7d"] = sevenDay.ResetsAt
+		}
+	}
+
+	for _, scoped := range claudeScopedWeeklyWindows(cached.CachedUsageUtilization.Utilization.Limits) {
+		key := ScopedWeeklyBucketPrefix + scoped.Model
+		result.Buckets[key] = fmt.Sprintf("%.1f", scoped.Used)
+		if scoped.ResetsAt != "" {
+			result.BucketResets[key] = scoped.ResetsAt
 		}
 	}
 
