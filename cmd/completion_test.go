@@ -6,7 +6,10 @@ import (
 	"testing"
 )
 
-func runCompletion(args ...string) (string, string, int) {
+func runCompletion(t *testing.T, args ...string) (string, string, int) {
+	t.Helper()
+	viperResetForTest(t)
+	cfgFile = writeTempConfig(t)
 	var out, errb bytes.Buffer
 	code := runCLI(args, &out, &errb)
 	return out.String(), errb.String(), code
@@ -19,7 +22,7 @@ func TestCompletionScripts(t *testing.T) {
 		"fish": func(s string) bool { return strings.Contains(s, "complete -c oct") },
 	}
 	for shell, ok := range checks {
-		out, _, code := runCompletion("completion", shell)
+		out, _, code := runCompletion(t, "completion", shell)
 		if code != 0 || strings.TrimSpace(out) == "" || !ok(out) {
 			t.Fatalf("%s: code=%d out=%.80q", shell, code, out)
 		}
@@ -28,7 +31,7 @@ func TestCompletionScripts(t *testing.T) {
 
 func TestCompletionUsageErrors(t *testing.T) {
 	for _, args := range [][]string{{"completion"}, {"completion", "powershell"}} {
-		out, errs, code := runCompletion(args...)
+		out, errs, code := runCompletion(t, args...)
 		if code != 2 || out != "" || !strings.Contains(errs, "Supported shells: bash, zsh, fish") {
 			t.Fatalf("%v: code=%d out=%q err=%q", args, code, out, errs)
 		}

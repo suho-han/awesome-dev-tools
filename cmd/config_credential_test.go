@@ -20,8 +20,7 @@ import (
 
 func credentialConfigForTest(t *testing.T) string {
 	t.Helper()
-	viper.Reset()
-	t.Cleanup(viper.Reset)
+	viperResetForTest(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
