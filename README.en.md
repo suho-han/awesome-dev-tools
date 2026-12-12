@@ -12,6 +12,11 @@ oct is a single Go binary that pulls scattered AI coding tool management into on
 - 📊 **Watch every quota plan** — collects 14 providers' subscription quotas into one table / JSON / macOS menubar
 - ⏰ **Schedule the maintenance** — register updates and session probes with launchd / cron / SchTasks, with threshold-based OS alerts
 
+<p align="center">
+  <img src="docs/images/menubar-popover.png" alt="oct menubar popover showing remaining quota per provider" width="440">
+  <br><sub>macOS menubar popover — remaining quota and time to reset per provider (sample data)</sub>
+</p>
+
 ## 💡 Why oct
 
 Usage tools can't update; updaters can't show usage. oct's core bet is combining both in one binary.
@@ -266,6 +271,18 @@ oct menubar doctor         # inspect helper resolution / launch mode
 oct menubar build-helper   # build the Swift helper
 oct menubar install-helper # install to ~/.local/bin/OctMenubarApp.app
 ```
+
+<table>
+  <tr>
+    <td><img src="docs/images/settings-providers.png" alt="Settings — Providers" width="400"></td>
+    <td><img src="docs/images/settings-display.png" alt="Settings — Display" width="400"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-alerts.png" alt="Settings — Alerts" width="400"></td>
+    <td><img src="docs/images/settings-automation.png" alt="Settings — Automation" width="400"></td>
+  </tr>
+</table>
+<p align="center"><sub>Menubar Settings — Providers · Display · Alerts · Automation tabs (sample data)</sub></p>
 
 <details>
 <summary><b>⚙️ Settings screen scope and fetch timeout</b></summary>

@@ -12,6 +12,11 @@ oct는 흩어져 있는 AI 코딩 도구 관리를 하나로 모으는 단일 Go
 - 📊 **전부 쿼터 감시** — 14개 프로바이더의 구독 쿼터를 하나의 테이블 / JSON / macOS 메뉴바로 표시
 - ⏰ **유지보수 예약** — 업데이트와 세션 점검을 launchd / cron / SchTasks에 예약하고, 임계값 도달 시 OS 알림
 
+<p align="center">
+  <img src="docs/images/menubar-popover.png" alt="oct 메뉴바 팝오버 — 프로바이더별 남은 쿼터" width="440">
+  <br><sub>macOS 메뉴바 팝오버 — 프로바이더별 남은 쿼터와 리셋까지 남은 시간 (예시 데이터)</sub>
+</p>
+
 ## 💡 왜 oct인가
 
 사용량 조회 도구는 업데이트를 못 하고, 업데이터는 사용량을 못 봅니다. oct는 이 둘을 한 바이너리로 묶은 것이 핵심입니다.
@@ -313,6 +318,18 @@ oct menubar doctor         # helper 탐색/launch 상태 점검
 oct menubar build-helper   # Swift helper build
 oct menubar install-helper # ~/.local/bin/OctMenubarApp.app 로 설치
 ```
+
+<table>
+  <tr>
+    <td><img src="docs/images/settings-providers.png" alt="Settings — Providers" width="400"></td>
+    <td><img src="docs/images/settings-display.png" alt="Settings — Display" width="400"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-alerts.png" alt="Settings — Alerts" width="400"></td>
+    <td><img src="docs/images/settings-automation.png" alt="Settings — Automation" width="400"></td>
+  </tr>
+</table>
+<p align="center"><sub>메뉴바 Settings — Providers · Display · Alerts · Automation 탭 (예시 데이터)</sub></p>
 
 <details>
 <summary><b>⚙️ Settings 화면 범위와 페치 타임아웃</b></summary>
