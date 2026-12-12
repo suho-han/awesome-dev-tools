@@ -167,6 +167,37 @@ func TestParseAntigravityCLIUsage(t *testing.T) {
 	}
 }
 
+// agy reports "disabled" for a window that does not apply (here Gemini 5h
+// after the Gemini weekly limit is exhausted). That row is skipped so no
+// Gemini 5h bucket is emitted; the other rows still parse.
+func TestFetchAntigravityUsageSkipsDisabledWindow(t *testing.T) {
+	withMockAntigravityUsageCommand(t, "Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-13T01:02:53Z\n"+
+		"Gemini Models\tFive Hour Limit Remaining\tdisabled\t\n"+
+		"Claude and GPT models\tWeekly Limit Remaining\t50%\t2026-12-14T10:10:22Z\n"+
+		"Claude and GPT models\tFive Hour Limit Remaining\t100%\n", nil)
+
+	result := FetchAntigravityUsage(t.Context())
+	if result.Status != "ok" {
+		t.Fatalf("status = %q, want ok (%s)", result.Status, result.Message)
+	}
+	if _, ok := result.Buckets["model:Gemini 5h"]; ok {
+		t.Fatalf("disabled Gemini 5h window must stay hidden, buckets = %v", result.Buckets)
+	}
+	want := map[string]string{
+		"model:Gemini 7d":     "100.0",
+		"model:Claude/GPT 7d": "50.0",
+		"model:Claude/GPT 5h": "0.0",
+	}
+	if len(result.Buckets) != len(want) {
+		t.Fatalf("buckets = %v, want %v", result.Buckets, want)
+	}
+	for key, used := range want {
+		if result.Buckets[key] != used {
+			t.Fatalf("bucket %q = %q, want %q (all: %v)", key, result.Buckets[key], used, result.Buckets)
+		}
+	}
+}
+
 func TestFetchAntigravityUsageUsesAgyUsageSubcommand(t *testing.T) {
 	withMockAntigravityUsageCommand(t, "Gemini Models\tWeekly Limit Remaining\t100%\t2026-09-10T17:41:25Z\nClaude and GPT models\tWeekly Limit Remaining\t87.5%\t2026-09-10T17:41:25Z\n", nil)
 

@@ -328,6 +328,10 @@ func parseAntigravityCLIUsageLineInLocation(line string, loc *time.Location) (an
 	return antigravityCLIUsageRow{}, false
 }
 
+// parseAntigravityRemainingPercent accepts only "N%". agy prints "disabled"
+// in place of a percent when a window does not apply -- e.g. the Gemini Five
+// Hour row once the Gemini weekly limit hits 0% -- and those rows are dropped
+// on purpose: the bucket stays hidden rather than rendering as a percentage.
 func parseAntigravityRemainingPercent(s string) (float64, bool) {
 	s = strings.TrimSpace(s)
 	if !strings.HasSuffix(s, "%") {
