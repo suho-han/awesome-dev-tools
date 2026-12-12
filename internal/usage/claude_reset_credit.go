@@ -9,31 +9,29 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/suho-han/one-click-ai-tools/internal/netclient"
 )
 
 const claudeUsageEndpoint = "https://api.anthropic.com/api/oauth/usage"
 
 var claudeVersionPrefix = regexp.MustCompile(`^\d+\.\d+\.\d+`)
 
-func fetchClaudeOAuthUsage(ctx context.Context, token string) (*http.Response, error) {
+func fetchClaudeOAuthUsage(ctx context.Context, client *http.Client, token string) (*http.Response, error) {
 	// The optional inventory is tied to the Claude Code surface. Identify the
 	// installed version rather than pinning a version the user may not have.
 	versionOutput, _ := commandOutput(ctx, time.Second, "claude", "--version")
 	if version := claudeVersionPrefix.FindString(strings.TrimSpace(versionOutput)); version != "" {
 		query := url.Values{"cedar_ember": {"1"}, "skip_spend": {"1"}}
-		resp, err := requestClaudeOAuthUsage(ctx, token, claudeUsageEndpoint+"?"+query.Encode(), "claude-cli/"+version+" (external, cli)")
+		resp, err := requestClaudeOAuthUsage(ctx, client, token, claudeUsageEndpoint+"?"+query.Encode(), "claude-cli/"+version+" (external, cli)")
 		if err != nil || (resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusForbidden) {
 			return resp, err
 		}
 		// An unsupported optional inventory must not hide regular usage.
 		resp.Body.Close()
 	}
-	return requestClaudeOAuthUsage(ctx, token, claudeUsageEndpoint, "")
+	return requestClaudeOAuthUsage(ctx, client, token, claudeUsageEndpoint, "")
 }
 
-func requestClaudeOAuthUsage(ctx context.Context, token, endpoint, userAgent string) (*http.Response, error) {
+func requestClaudeOAuthUsage(ctx context.Context, client *http.Client, token, endpoint, userAgent string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -45,7 +43,7 @@ func requestClaudeOAuthUsage(ctx context.Context, token, endpoint, userAgent str
 		req.Header.Set("User-Agent", userAgent)
 	}
 	// Let the shared usage cache handle backoff instead of retrying inline.
-	return netclient.DefaultClient.HTTPClient.Do(req)
+	return client.Do(req)
 }
 
 func parseClaudeResetCredits(raw, limits json.RawMessage, now time.Time) (*int, []ResetCreditDetail) {

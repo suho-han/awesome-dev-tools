@@ -3,6 +3,26 @@ import XCTest
 @testable import OctMenubarApp
 
 final class UsageSnapshotTests: XCTestCase {
+    func testSharedUsageDisplay() throws {
+        struct Fixture: Decodable {
+            struct Expected: Decodable {
+                let title: String
+                let metrics: [[String]]
+            }
+            let expected: Expected
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../testdata/usage-display.json")
+        let data = try Data(contentsOf: url)
+        let expected = try JSONDecoder().decode(Fixture.self, from: data).expected
+        let response = try JSONDecoder().decode(UsageResponse.self, from: data)
+        let snapshot = UsageSnapshot.from(response: response, refreshDate: .now, refreshInterval: 60, titleMode: .compact)
+        XCTAssertEqual(snapshot.statusItemTitle, expected.title)
+        XCTAssertEqual(snapshot.providers.map { card in
+            card.metrics.map { $0.label + " " + $0.value }
+        }, expected.metrics)
+    }
+
     func testUsageSnapshotProjectionFromCLIResponse() throws {
         let json = #"""
         {

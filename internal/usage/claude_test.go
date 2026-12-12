@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/suho-han/one-click-ai-tools/internal/netclient"
 )
 
 // mockSecurityCommand replaces the security command with a test function
@@ -74,9 +72,6 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestFetchClaudeUsageBuckets(t *testing.T) {
-	oldClient := netclient.DefaultClient.HTTPClient
-	oldRetries := netclient.DefaultClient.MaxRetries
-
 	// A successful OAuth fetch now records a last-good cache; keep that
 	// write out of the real user cache directory.
 	tmp := t.TempDir()
@@ -87,7 +82,7 @@ func TestFetchClaudeUsageBuckets(t *testing.T) {
 	t.Setenv("CLAUDE_API_TOKEN", "dummy-token")
 	stubClaudeResetVersion(t)
 
-	netclient.DefaultClient.HTTPClient = &http.Client{
+	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			if req.Method != http.MethodGet || req.URL.Path != "/api/oauth/usage" || req.URL.Query().Get("cedar_ember") != "1" || req.URL.Query().Get("skip_spend") != "1" {
 				t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
@@ -119,13 +114,8 @@ func TestFetchClaudeUsageBuckets(t *testing.T) {
 			}, nil
 		}),
 	}
-	netclient.DefaultClient.MaxRetries = 0
-	defer func() {
-		netclient.DefaultClient.HTTPClient = oldClient
-		netclient.DefaultClient.MaxRetries = oldRetries
-	}()
 
-	result := FetchClaudeUsage(t.Context())
+	result := fetchClaudeUsage(t.Context(), client)
 
 	if result.Status != "ok" {
 		t.Fatalf("expected status ok, got %s (message=%s)", result.Status, result.Message)
@@ -196,16 +186,10 @@ func TestFetchClaudeUsageKeepsZeroUtilizationWindows(t *testing.T) {
 			origCachePath := claudeUsageCachePath
 			claudeUsageCachePath = func() string { return filepath.Join(tmp, "claude-usage.json") }
 			t.Cleanup(func() { claudeUsageCachePath = origCachePath })
-			oldClient := netclient.DefaultClient.HTTPClient
-			oldRetries := netclient.DefaultClient.MaxRetries
-			t.Cleanup(func() {
-				netclient.DefaultClient.HTTPClient = oldClient
-				netclient.DefaultClient.MaxRetries = oldRetries
-			})
 
 			t.Setenv("CLAUDE_API_TOKEN", "dummy-token-"+tc.name)
 			stubClaudeResetVersion(t)
-			netclient.DefaultClient.HTTPClient = &http.Client{
+			client := &http.Client{
 				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 					return &http.Response{
 						StatusCode: http.StatusOK,
@@ -214,9 +198,8 @@ func TestFetchClaudeUsageKeepsZeroUtilizationWindows(t *testing.T) {
 					}, nil
 				}),
 			}
-			netclient.DefaultClient.MaxRetries = 0
 
-			result := FetchClaudeUsage(t.Context())
+			result := fetchClaudeUsage(t.Context(), client)
 			if result.Status != "ok" || result.Source != "oauth" {
 				t.Fatalf("expected ok oauth result, got status=%s source=%s message=%s", result.Status, result.Source, result.Message)
 			}
@@ -259,10 +242,8 @@ func stubClaudeResetVersion(t *testing.T) {
 func TestClaudeResetInventoryRejectedKeepsUsage(t *testing.T) {
 	claudeCacheTestSetup(t)
 	stubClaudeResetVersion(t)
-	original := netclient.DefaultClient.HTTPClient
-	t.Cleanup(func() { netclient.DefaultClient.HTTPClient = original })
 	var queries []string
-	netclient.DefaultClient.HTTPClient = &http.Client{
+	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			queries = append(queries, req.URL.RawQuery)
 			if req.URL.RawQuery != "" {
@@ -271,7 +252,7 @@ func TestClaudeResetInventoryRejectedKeepsUsage(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"seven_day":{"utilization":37.5}}`))}, nil
 		}),
 	}
-	result := FetchClaudeUsage(t.Context())
+	result := fetchClaudeUsage(t.Context(), client)
 	if result.Buckets["7d"] != "37.5" || result.ResetCredits != nil || len(result.ResetCreditDetails) != 0 {
 		t.Fatalf("expected regular quota with unknown reset inventory, got %+v", result)
 	}
@@ -289,35 +270,31 @@ func TestFetchClaudeUsageFallsBackToCLIWhenAPINoUtilization(t *testing.T) {
 	claudeUsageCachePath = func() string { return filepath.Join(tmp, "claude-usage.json") }
 	t.Cleanup(func() { claudeUsageCachePath = origPath })
 
-	oldClient := netclient.DefaultClient.HTTPClient
-	oldRetries := netclient.DefaultClient.MaxRetries
-	defer func() {
-		netclient.DefaultClient.HTTPClient = oldClient
-		netclient.DefaultClient.MaxRetries = oldRetries
-	}()
-
 	t.Setenv("CLAUDE_API_TOKEN", "dummy-token")
 	cliOutput := `{"result":"You are currently using your subscription to power your Claude Code usage\n\nCurrent session: 12% used · resets Sep 4 at 7:40am (Asia/Seoul)\nCurrent week (all models): 34.5% used · resets Sep 5 at 8am (Asia/Seoul)"}`
 	restoreCLI := mockClaudeUsageCommand(t, cliOutput, nil)
 	defer restoreCLI()
 
-	netclient.DefaultClient.HTTPClient = &http.Client{
+	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
-				Body:       io.NopCloser(strings.NewReader(`{"five_hour":{"utilization":0},"seven_day":{"utilization":0}}`)),
-				Header:     make(http.Header),
+				Body: io.NopCloser(strings.NewReader(`{"five_hour":{"utilization":0},"seven_day":{"utilization":0},
+					"limits":[{"kind":"weekly_scoped","percent_precise":12.5,"resets_at":"2099-12-18T23:00:00Z","scope":{"model":{"display_name":"Fable"}}}]}`)),
+				Header: make(http.Header),
 			}, nil
 		}),
 	}
-	netclient.DefaultClient.MaxRetries = 0
 
-	result := FetchClaudeUsage(t.Context())
+	result := fetchClaudeUsage(t.Context(), client)
 	if result.Status != "ok" {
 		t.Fatalf("expected status ok, got %s", result.Status)
 	}
 	if result.Source != "claude-cli" {
 		t.Fatalf("expected claude-cli source, got %s", result.Source)
+	}
+	if result.Buckets["7d:Fable"] != "12.5" || result.BucketResets["7d:Fable"] != "2099-12-18T23:00:00Z" {
+		t.Fatalf("lost API window during CLI fallback: %v %v", result.Buckets, result.BucketResets)
 	}
 	if result.Used != "34.5" {
 		t.Fatalf("expected used=34.5 from max CLI bucket, got %s", result.Used)
@@ -340,9 +317,6 @@ func TestFetchClaudeUsageRateLimitedBuckets(t *testing.T) {
 	claudeUsageCachePath = func() string { return filepath.Join(tmp, "claude-usage.json") }
 	t.Cleanup(func() { claudeUsageCachePath = origPath })
 
-	oldClient := netclient.DefaultClient.HTTPClient
-	oldRetries := netclient.DefaultClient.MaxRetries
-
 	t.Setenv("CLAUDE_API_TOKEN", "dummy-token")
 	t.Setenv("HOME", tmp)
 	t.Setenv("USERPROFILE", tmp)
@@ -360,7 +334,7 @@ func TestFetchClaudeUsageRateLimitedBuckets(t *testing.T) {
 		t.Fatalf("write cache failed: %v", err)
 	}
 
-	netclient.DefaultClient.HTTPClient = &http.Client{
+	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{
 				StatusCode: http.StatusTooManyRequests,
@@ -369,13 +343,8 @@ func TestFetchClaudeUsageRateLimitedBuckets(t *testing.T) {
 			}, nil
 		}),
 	}
-	netclient.DefaultClient.MaxRetries = 0
-	defer func() {
-		netclient.DefaultClient.HTTPClient = oldClient
-		netclient.DefaultClient.MaxRetries = oldRetries
-	}()
 
-	result := FetchClaudeUsage(t.Context())
+	result := fetchClaudeUsage(t.Context(), client)
 	if result.Status != "ok" {
 		t.Fatalf("expected status ok, got %s", result.Status)
 	}
@@ -505,13 +474,6 @@ func TestFetchClaudeUsage_NoOAuthDoesNotRequireReconnect(t *testing.T) {
 }
 
 func TestFetchClaudeUsage_FallbackToCredentialsFile(t *testing.T) {
-	oldClient := netclient.DefaultClient.HTTPClient
-	oldRetries := netclient.DefaultClient.MaxRetries
-	defer func() {
-		netclient.DefaultClient.HTTPClient = oldClient
-		netclient.DefaultClient.MaxRetries = oldRetries
-	}()
-
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	t.Setenv("USERPROFILE", tmp)
@@ -533,7 +495,7 @@ func TestFetchClaudeUsage_FallbackToCredentialsFile(t *testing.T) {
 	os.WriteFile(credsFile, credsJSON, 0600)
 
 	// Mock API response
-	netclient.DefaultClient.HTTPClient = &http.Client{
+	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			if req.Header.Get("Authorization") != "Bearer file-based-token" {
 				t.Fatalf("expected token from credentials file, got: %s", req.Header.Get("Authorization"))
@@ -546,9 +508,8 @@ func TestFetchClaudeUsage_FallbackToCredentialsFile(t *testing.T) {
 			}, nil
 		}),
 	}
-	netclient.DefaultClient.MaxRetries = 0
 
-	result := FetchClaudeUsage(t.Context())
+	result := fetchClaudeUsage(t.Context(), client)
 
 	if result.Status != "ok" {
 		t.Fatalf("expected status ok, got %s (message=%s)", result.Status, result.Message)

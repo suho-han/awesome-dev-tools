@@ -430,3 +430,32 @@ func TestSelectedStandaloneNames(t *testing.T) {
 		t.Fatalf("SelectedStandaloneNames = %v, want empty", got)
 	}
 }
+
+// Shared with UsageSnapshotTests.swift so both displays agree on ordering,
+// remaining percentages, and the weekly preference for Codex.
+func TestSharedUsageDisplay(t *testing.T) {
+	data, err := os.ReadFile("../../testdata/usage-display.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Results  []UsageResult
+		Expected struct {
+			Title   string
+			Metrics [][]string
+		}
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if got := CompactTitle(fixture.Results); got != fixture.Expected.Title {
+		t.Errorf("title=%q, want %q", got, fixture.Expected.Title)
+	}
+	var metrics [][]string
+	for _, result := range fixture.Results {
+		metrics = append(metrics, strings.Split(strings.ReplaceAll(usageSummaryDisplay(result), "% left", "%"), " · "))
+	}
+	if !reflect.DeepEqual(metrics, fixture.Expected.Metrics) {
+		t.Errorf("metrics=%v, want %v", metrics, fixture.Expected.Metrics)
+	}
+}

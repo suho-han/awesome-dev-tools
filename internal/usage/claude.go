@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -71,6 +72,10 @@ func describeClaudeCredential() CredentialStatus {
 }
 
 func FetchClaudeUsage(ctx context.Context) UsageResult {
+	return fetchClaudeUsage(ctx, netclient.DefaultClient.HTTPClient)
+}
+
+func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 	home, _ := os.UserHomeDir()
 	credsFile := filepath.Join(home, ".claude", ".credentials.json")
 
@@ -209,7 +214,7 @@ func FetchClaudeUsage(ctx context.Context) UsageResult {
 		return cache.withCachedResets(result, now)
 	}
 
-	resp, err := fetchClaudeOAuthUsage(ctx, token)
+	resp, err := fetchClaudeOAuthUsage(ctx, client, token)
 	if err != nil {
 		result.Message = netclient.FormatError(resp, err)
 		return cache.withCachedResets(result, time.Now())
@@ -355,6 +360,9 @@ func fetchClaudeCLIUsage(ctx context.Context, base UsageResult, reason string) (
 	result.Limit = "100"
 	result.Buckets = map[string]string{}
 	result.BucketResets = map[string]string{}
+	// CLI output may omit a model-specific window or its reset time.
+	maps.Copy(result.Buckets, base.Buckets)
+	maps.Copy(result.BucketResets, base.BucketResets)
 	maxUsed := 0.0
 	for _, window := range windows {
 		result.Buckets[window.Bucket] = fmt.Sprintf("%.1f", window.Used)
