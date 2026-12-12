@@ -29,7 +29,7 @@ oct는 흩어져 있는 AI 코딩 도구 관리를 하나로 모으는 단일 Go
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | sh
 ```
 
-스크립트는 현재 OS/CPU에 맞는 바이너리를 내려받고, 릴리스 checksum 항목이 있으면 검증한 뒤 기본적으로 `~/.local/bin/oct`에 설치합니다. 터미널에서 실행하면 설치 직후 `oct config`가 자동으로 열리고, config가 끝나면 macOS 메뉴바 헬퍼를 자동으로 띄운 뒤 `oct -h` 명령 요약을 출력합니다. `~/.local/bin`이 PATH에 없으면 로그인 셸 설정 파일(zsh는 `~/.zshrc`, bash는 `~/.bash_profile`) 끝에 `# added by one-click-ai-tools installer` 마커와 함께 PATH를 자동 추가하며, 다시 실행해도 중복되지 않습니다.
+OS/CPU에 맞는 바이너리를 checksum 검증 후 `~/.local/bin/oct`에 설치합니다. 터미널에서 실행하면 `oct config` → 메뉴바 헬퍼(macOS) → `oct -h` 순으로 이어지고, PATH에 `~/.local/bin`이 없으면 셸 설정 파일에 한 번만 추가합니다.
 
 <details>
 <summary><b>🔧 설치 옵션 — 특정 버전 · 경로 변경 · config/PATH/메뉴바 건너뛰기</b></summary>
@@ -82,6 +82,9 @@ oct agent-update
 # 3. 전체 쿼터 현황 확인
 oct usage            # 사람용 테이블
 oct usage --json     # 스크립트/파이프용
+
+# 4. macOS 메뉴바에 상시 표시
+oct menubar
 ```
 
 ### 사용 분석 및 수집 거부
@@ -97,22 +100,22 @@ oct usage --json     # 스크립트/파이프용
 
 | 단계 | 명령어 | 하는 일 |
 | --- | --- | --- |
-| ⚙️ 설정 | `oct config` | 도구·프로바이더 선택, API 키 등록·교체 및 선택적 연결 테스트 (인터랙티브) |
-| 🔑 자격증명 | `oct config credential list [--json]` | 지원 프로바이더의 상태·소스·마스킹된 키·환경 변수 확인 (`credentials` 별칭 지원) |
-| 🔑 자격증명 | `oct config credential set <provider> [--stdin]` | 키 등록·교체 (TTY에서는 숨김 입력; `--key`는 셸 히스토리 경고) |
-| 🔑 자격증명 | `oct config credential remove <provider>` | oct에 저장한 해당 키만 삭제 |
-| 🔑 자격증명 | `oct config credential test <provider> [--json]` | 15초 제한으로 실제 usage API 테스트; history 저장 없음 |
-| 🔄 업데이트 | `oct agent-update` | 설치된 AI CLI 전부 업데이트 (`--dry-run --explain` 사전 점검) |
-| 📊 감시 | `oct usage` | 전 프로바이더 쿼터 1회 조회 (`--json`, `--compact`, `--format waybar/polybar/swiftbar`, `--notify`, ETA 예측 `--no-trend`로 끔) |
-| 📊 감시 | `oct statusline` | waybar/polybar/SwiftBar/xbar/zsh 설정 스니펫 출력(`config`)·플러그인 설치(`install`) |
-| 📊 감시 | `oct monitor` | 상시 갱신 화면 (`--interval`, `--once`, 정렬·필터) |
-| 📊 감시 | `oct menubar` | macOS 메뉴바에 상시 표시 |
-| 🔔 알림 | `oct alert` | 서브커맨드 없이 실행하면 방향키/키 입력 기반 인터랙티브 알림 설정; `config`·프로바이더 임계값·`test`·`snooze` 지원 |
-| ⏰ 예약 | `oct schedule` | agent-update / session-refresh를 OS 스케줄러에 등록 |
-| ⏰ 예약 | `oct session-refresh` | 프롬프트 없이 세션·인증 상태만 probe (`--dry-run`) |
-| 🩺 진단 | `oct doctor` | shell PATH / bootstrap 진단, `credentials`로 프로바이더별 자격증명 소스 진단 |
-| 🩺 진단 | `oct update` | oct 자체 업데이트 |
-| 🧪 개발 | `oct release-doctor` | 릴리스 전 점검 한 번에 보기 |
+| ⚙️&nbsp;설&#8288;정 | `oct config` | 도구·프로바이더 선택, API 키 관리 (인터랙티브) |
+| 🔑&nbsp;자&#8288;격&#8288;증&#8288;명 | `oct config credential list [--json]` | 키 상태·소스 확인 (마스킹, `credentials` 별칭) |
+| 🔑&nbsp;자&#8288;격&#8288;증&#8288;명 | `oct config credential set <provider> [--stdin]` | 키 등록·교체 (TTY에서는 숨김 입력) |
+| 🔑&nbsp;자&#8288;격&#8288;증&#8288;명 | `oct config credential remove <provider>` | oct에 저장한 키만 삭제 |
+| 🔑&nbsp;자&#8288;격&#8288;증&#8288;명 | `oct config credential test <provider> [--json]` | usage API로 연결 테스트 (15초 제한) |
+| 🔄&nbsp;업&#8288;데&#8288;이&#8288;트 | `oct agent-update` | 설치된 AI CLI 전부 업데이트 (`--dry-run --explain` 사전 점검) |
+| 📊&nbsp;감&#8288;시 | `oct usage` | 전 프로바이더 쿼터 1회 조회 (`--json`, `--compact`, `--notify`) |
+| 📊&nbsp;감&#8288;시 | `oct statusline` | 상태바(waybar/polybar/SwiftBar/xbar/zsh) 스니펫·플러그인 |
+| 📊&nbsp;감&#8288;시 | `oct monitor` | 상시 갱신 화면 (`--interval`, `--once`) |
+| 📊&nbsp;감&#8288;시 | `oct menubar` | macOS 메뉴바에 상시 표시 |
+| 🔔&nbsp;알&#8288;림 | `oct alert` | 인터랙티브 알림 설정 (`config`·`test`·`snooze`) |
+| ⏰&nbsp;예&#8288;약 | `oct schedule` | agent-update / session-refresh를 OS 스케줄러에 등록 |
+| ⏰&nbsp;예&#8288;약 | `oct session-refresh` | 프롬프트 없이 세션·인증 상태만 점검 (`--dry-run`) |
+| 🩺&nbsp;진&#8288;단 | `oct doctor` | PATH·bootstrap·자격증명 소스 진단 |
+| 🩺&nbsp;진&#8288;단 | `oct update` | oct 자체 업데이트 |
+| 🧪&nbsp;개&#8288;발 | `oct release-doctor` | 릴리스 전 점검 한 번에 보기 |
 
 `oct --help`는 사용 빈도 기준으로 그룹핑해 보여줍니다 (Core / Configuration & Scheduling / Update & Maintenance).
 

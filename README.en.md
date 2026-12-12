@@ -29,7 +29,7 @@ Usage tools can't update; updaters can't show usage. oct's core bet is combining
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | sh
 ```
 
-The installer downloads the matching release binary, verifies it when the release checksum entry is present, and installs `oct` to `~/.local/bin` by default. When run from a terminal it opens `oct config` immediately after installing; once configuration finishes it auto-launches the macOS menubar helper and prints `oct -h` as a quick reference. If `~/.local/bin` is not already on PATH, the installer appends a marker-commented (`# added by one-click-ai-tools installer`) PATH export to the login shell's rc file (`~/.zshrc` for zsh, `~/.bash_profile` for bash on macOS); reruns do not duplicate it.
+Installs the matching release binary to `~/.local/bin/oct` after checksum verification. From a terminal it then runs `oct config` → the menubar helper (macOS) → `oct -h`, and adds `~/.local/bin` to your shell rc file once if it is not on PATH.
 
 <details>
 <summary><b>🔧 Install options — pinned version · custom path · skip config/PATH/menubar</b></summary>
@@ -78,6 +78,9 @@ oct agent-update
 # 3. See all quota plans at once
 oct usage            # human-readable table
 oct usage --json     # for scripts/pipes
+
+# 4. Keep it in the macOS menu bar
+oct menubar
 ```
 
 ### Usage analytics and opt-out
@@ -93,18 +96,18 @@ Menubar **Settings → About → Project → Feedback** sends your text and the 
 
 | Step | Command | What it does |
 | --- | --- | --- |
-| ⚙️ Setup | `oct config` | pick tools/providers and usage display settings (interactive; notifications are separate) |
-| 🔄 Update | `oct agent-update` | update every installed AI CLI (`--dry-run --explain` to preview) |
-| 📊 Watch | `oct usage` | one-shot quota snapshot (`--json`, `--compact`, `--format waybar/polybar/swiftbar`, `--notify`) |
-| 📊 Watch | `oct statusline` | paste-ready snippets for waybar/polybar/SwiftBar/xbar/zsh (`config`) and plugin install (`install`) |
-| 📊 Watch | `oct monitor` | always-on refreshing screen (`--interval`, `--once`, sort/filter) |
-| 📊 Watch | `oct menubar` | persistent macOS menu bar display |
-| 🔔 Alert | `oct alert` | bare command opens arrow/key-based interactive alert setup; supports `config`, provider thresholds, `test`, and `snooze` |
-| ⏰ Schedule | `oct schedule` | register agent-update / session-refresh with the OS scheduler |
-| ⏰ Schedule | `oct session-refresh` | probe session/auth state without sending prompts (`--dry-run`) |
-| 🩺 Diagnostics | `oct doctor` | shell PATH / bootstrap diagnostics; `credentials` reports each provider's credential source |
-| 🩺 Diagnostics | `oct update` | update oct itself |
-| 🧪 Development | `oct release-doctor` | one compact release preflight report |
+| ⚙️&nbsp;Setup | `oct config` | pick tools/providers and usage display settings (interactive; notifications are separate) |
+| 🔄&nbsp;Update | `oct agent-update` | update every installed AI CLI (`--dry-run --explain` to preview) |
+| 📊&nbsp;Watch | `oct usage` | one-shot quota snapshot (`--json`, `--compact`, `--format waybar/polybar/swiftbar`, `--notify`) |
+| 📊&nbsp;Watch | `oct statusline` | paste-ready snippets for waybar/polybar/SwiftBar/xbar/zsh (`config`) and plugin install (`install`) |
+| 📊&nbsp;Watch | `oct monitor` | always-on refreshing screen (`--interval`, `--once`, sort/filter) |
+| 📊&nbsp;Watch | `oct menubar` | persistent macOS menu bar display |
+| 🔔&nbsp;Alert | `oct alert` | bare command opens arrow/key-based interactive alert setup; supports `config`, provider thresholds, `test`, and `snooze` |
+| ⏰&nbsp;Schedule | `oct schedule` | register agent-update / session-refresh with the OS scheduler |
+| ⏰&nbsp;Schedule | `oct session-refresh` | probe session/auth state without sending prompts (`--dry-run`) |
+| 🩺&nbsp;Diagnostics | `oct doctor` | shell PATH / bootstrap diagnostics; `credentials` reports each provider's credential source |
+| 🩺&nbsp;Diagnostics | `oct update` | update oct itself |
+| 🧪&nbsp;Development | `oct release-doctor` | one compact release preflight report |
 
 `oct --help` groups commands by frequency of use (Core / Configuration & Scheduling / Update & Maintenance).
 
