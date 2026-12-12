@@ -131,8 +131,19 @@ struct ProviderCard: Equatable, Identifiable {
     // rounded compact percentage -- it must NOT re-invert used/remaining, or
     // "remaining" mode would double-invert back to a used value while still
     // labeled "remaining" (the exact bug this file fixes).
+    // compactMetric is the one pill the status-item title summarizes. Codex
+    // prefers its weekly window, mirroring internal/usage compactUsageMetric
+    // (labels 7d, 5h for codex), while the popover card shows every window.
+    var compactMetric: UsageMetric? {
+        let provider = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if provider.contains("codex"), let weekly = metrics.first(where: { $0.label == "7d" }) {
+            return weekly
+        }
+        return metrics.first
+    }
+
     var compactMetricValue: String {
-        guard let metric = metrics.first else {
+        guard let metric = compactMetric else {
             return "?"
         }
         if let percent = metric.percent {
@@ -149,7 +160,7 @@ struct ProviderCard: Equatable, Identifiable {
     }
 
     var compactAccessibilityLabel: String {
-        guard let metric = metrics.first else {
+        guard let metric = compactMetric else {
             return "\(name) usage unavailable"
         }
         return "\(name) \(metric.label) \(metric.value)"
@@ -463,18 +474,31 @@ extension UsageSnapshot {
 
         let isPercent = (unit ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "percent"
 
-        let timeLabels: [String]
-        if provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "codex" {
-            timeLabels = visibleMetricValue(buckets["7d"]) == nil ? ["5h"] : ["7d"]
-        } else {
-            timeLabels = ["5h", "7d", "1m"]
-        }
+        // Codex used to be weekly-only, so its 5h bucket was hidden whenever 7d
+        // existed; the backend reports a 5h primary window again (Go maps it
+        // since cc6a706), so every provider shows all of its time windows.
+        let timeLabels = ["5h", "7d", "1m"]
 
-        let timeMetrics: [UsageMetric] = timeLabels.compactMap { label in
+        var timeMetrics: [UsageMetric] = timeLabels.compactMap { label in
             guard let raw = visibleMetricValue(buckets[label]) else {
                 return nil
             }
             return metric(label: label, raw: raw, isPercent: isPercent, reset: resets?[label], now: now)
+        }
+        // Model-scoped weekly windows ("7d:Fable") sit right after the
+        // all-models 7d pill, labeled by model, mirroring Go's
+        // ScopedWeeklyBucketKeys.
+        let scopedPrefix = "7d:"
+        let scopedKeys = buckets.keys.filter { $0.hasPrefix(scopedPrefix) && $0.count > scopedPrefix.count }.sorted()
+        let scopedMetrics: [UsageMetric] = scopedKeys.compactMap { key in
+            guard let raw = visibleMetricValue(buckets[key]) else {
+                return nil
+            }
+            return metric(label: String(key.dropFirst(scopedPrefix.count)), raw: raw, isPercent: isPercent, reset: resets?[key], now: now)
+        }
+        if !scopedMetrics.isEmpty {
+            let insertAt = (timeMetrics.firstIndex { $0.label == "7d" }).map { $0 + 1 } ?? timeMetrics.firstIndex { $0.label == "1m" } ?? timeMetrics.endIndex
+            timeMetrics.insert(contentsOf: scopedMetrics, at: insertAt)
         }
         if !timeMetrics.isEmpty {
             return timeMetrics
