@@ -7,11 +7,13 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/config"
 	"github.com/suho-han/one-click-ai-tools/internal/notify"
+	"github.com/suho-han/one-click-ai-tools/internal/runlog"
 	"github.com/suho-han/one-click-ai-tools/internal/schedule"
 	"github.com/suho-han/one-click-ai-tools/internal/telemetry"
 )
@@ -38,12 +40,16 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	rootCmd.SetOut(stdout)
 	rootCmd.SetErr(stderr)
 	rootCmd.SetArgs(args)
+	started := time.Now()
 	if telemetry.Endpoint == "" {
-		if err := rootCmd.Execute(); err != nil {
+		executed, err := rootCmd.ExecuteC()
+		code := 0
+		if err != nil {
 			fmt.Fprintf(stderr, "oct: %v\n", err)
-			return exitCodeFor(err)
+			code = exitCodeFor(err)
 		}
-		return 0
+		recordRun(executed, started, code, err)
+		return code
 	}
 	previous := rootCmd.Context()
 	if previous == nil {
@@ -53,20 +59,23 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	rootCmd.SetContext(context.WithValue(previous, telemetryContextKey{}, invocation))
 	defer rootCmd.SetContext(previous)
 
-	_, err := rootCmd.ExecuteC()
+	executed, err := rootCmd.ExecuteC()
 	if invocation.session != nil {
 		invocation.session.Finish(err == nil, telemetryAllowedAfterCommand(invocation))
 	}
+	code := 0
 	if err != nil {
 		fmt.Fprintf(stderr, "oct: %v\n", err)
-		return exitCodeFor(err)
+		code = exitCodeFor(err)
 	}
-	return 0
+	recordRun(executed, started, code, err)
+	return code
 }
 
 // Execute is the binary entrypoint. Errors reach stderr exactly once (cobra
 // is silenced; runCLI prints the returned error).
 func Execute() {
+	runLogEnabled = runlog.Enabled()
 	reorderRootCommands()
 	cleanupStaleSelfUpdateArtifacts()
 	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
@@ -190,7 +199,7 @@ Simply type oct help [path to command] for full details.`,
 }
 
 func reorderRootCommands() {
-	preferred := []string{"usage", "monitor", "menubar", "config", "alert", "schedule", "update", "agent-update", "session-refresh", "doctor", "release-doctor", "completion", "help"}
+	preferred := []string{"usage", "monitor", "menubar", "config", "alert", "schedule", "update", "agent-update", "session-refresh", "doctor", "release-doctor", "completion", "feedback", "help"}
 	current := rootCmd.Commands()
 	if len(current) == 0 {
 		return
