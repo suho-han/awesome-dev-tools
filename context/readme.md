@@ -1,5 +1,12 @@
 # context Documentation Index
 
+Updated: 2026-12-12
+
+Scheduled agent updates skip missing tools. See [usage.md](usage.md#2-oct-agent-update)
+for interactive and unattended installation behavior.
+The [local test guide](local_test.md) covers shuffled tests and the shared
+Go and Swift display fixture.
+
 This index organizes documents under `context/` by purpose. Each file owns one
 role; a "Related docs" section at the end of each doc points to adjacent
 material.
