@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -306,6 +307,22 @@ func TestUsageSummaryDisplayInvertsQuotaBucket(t *testing.T) {
 
 	if got, want := usageSummaryDisplay(r), "117/200 AIC (41.7% left)"; got != want {
 		t.Fatalf("usageSummaryDisplay = %q, want %q", got, want)
+	}
+}
+
+func TestUsageSummaryDisplayShowsScopedWeeklyAfterSevenDay(t *testing.T) {
+	r := UsageResult{
+		Provider: "claude-code",
+		Used:     "1.0",
+		Unit:     "percent",
+		Buckets:  map[string]string{"5h": "1.0", "7d": "0.0", "7d:Fable": "12.5"},
+	}
+	if got, want := usageSummaryDisplay(r), "5h 99.0% left · 7d 100.0% left · Fable 87.5% left"; got != want {
+		t.Fatalf("usageSummaryDisplay = %q, want %q", got, want)
+	}
+	// The card puts the scoped window on its own line so it is never truncated.
+	if got, want := usageSummaryLines(r), []string{"5h 99.0% left · 7d 100.0% left", "Fable 87.5% left"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("usageSummaryLines = %q, want %q", got, want)
 	}
 }
 

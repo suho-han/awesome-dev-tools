@@ -89,6 +89,19 @@ func TestMenubarUsageSnapshotSummarizesCounts(t *testing.T) {
 	}
 }
 
+func TestMenubarProviderLineIncludesScopedWeeklyBucket(t *testing.T) {
+	line := menubarProviderLine(usage.UsageResult{
+		Provider: "claude-code",
+		Status:   "ok",
+		Used:     "1",
+		Unit:     "percent",
+		Buckets:  map[string]string{"5h": "1", "7d": "0", "7d:Fable": "10"},
+	})
+	if want := "5h 99.0% · 7d 100.0% · Fable 90.0% · 1m -"; !strings.Contains(line, want) {
+		t.Fatalf("line = %q, want substring %q", line, want)
+	}
+}
+
 func TestMenubarProviderLineIncludesBadgeBucketsAndStatus(t *testing.T) {
 	line := menubarProviderLine(usage.UsageResult{
 		Provider: "Codex",
