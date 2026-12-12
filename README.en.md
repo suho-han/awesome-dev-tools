@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/sc
 Installs the matching release binary to `~/.local/bin/oct` after checksum verification. From a terminal it then runs `oct config` → the menubar helper (macOS) → `oct -h`, and adds `~/.local/bin` to your shell rc file once if it is not on PATH.
 
 <details>
-<summary><b>🔧 Install options — pinned version · custom path · skip config/PATH/menubar</b></summary>
+<summary><b>🔧 Install options — pinned version · custom path · reinstall</b></summary>
 
 ```bash
 # Install a specific version
@@ -45,15 +45,6 @@ curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/sc
 
 # Install somewhere else
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_DIR=/usr/local/bin sh
-
-# Skip post-install configuration
-curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_RUN_CONFIG=0 sh
-
-# Skip automatic PATH registration (leaves shell config files untouched)
-curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_SKIP_PATH=1 sh
-
-# Skip menubar auto-launch
-curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_RUN_MENUBAR=0 sh
 
 # Remove an existing install (before reinstalling)
 rm -f ~/.local/bin/oct ~/.local/bin/OctMenubarApp
@@ -70,7 +61,7 @@ brew install suho-han/tap/oct
 
 The formula tracks the latest stable GitHub Release; prereleases stay on the install.sh channel.
 
-### ⏱️ First five minutes
+### ⏱️ Get started quickly
 
 ```bash
 # 1. Pick your tools/providers (interactive)
@@ -87,15 +78,6 @@ oct usage --json     # for scripts/pipes
 # 4. Keep it in the macOS menu bar
 oct menubar
 ```
-
-### Usage analytics and opt-out
-
-Release builds enable usage analytics by default. They send command names, execution source (CLI, menubar, or noninteractive), version, OS, device family, outcome, duration, explicitly selected providers, and a random installation ID. Return visits are counted by installation, so this is **pseudonymous analytics, not complete anonymity**. Prompts, credentials, accounts, arguments and flag values, error text, quota or cost data, and file paths are not sent. Periodic menubar checks and background polling are excluded.
-
-To stop future collection, run `oct config set telemetry-enabled false`, or turn off **Share usage analytics** under menubar Settings → General and press **Save**. `DO_NOT_TRACK=1` or `OCT_TELEMETRY_ENABLED=false` also disables collection temporarily. Opting out does not delete previously stored records or the local installation ID at `~/.oct/telemetry/installation-id`; deleting that file creates a new ID on the next enabled run. Analytics records are retained for 90 days. IP addresses are not stored in analytics records or used for location inference, though network operators can observe the sending IP in transit.
-
-Menubar **Settings → About → Project → Feedback** sends your text and the receipt time only when you click **Send feedback**. Submissions are not linked to installation IDs or accounts and are retained for 90 days. Feedback is separate from usage analytics opt-out; failed submissions are not retried automatically. Do not include passwords, API keys, or personal information.
-
 
 ## 🗺️ Command map
 
@@ -134,8 +116,16 @@ oct usage --json                 # JSON output
 oct usage --notify               # send alerts per threshold/cooldown rules
 ```
 
-Script authors: the `--json` output shape is a documented stable contract —
-see [docs/usage-json-schema.md](docs/usage-json-schema.md).
+`oct usage` computes burn rate and `ETA` from the last six hours of samples. The `--json` output shape is a documented stable contract: see [docs/usage-json-schema.md](docs/usage-json-schema.md).
+
+<details>
+<summary><b>🗂️ Usage history and fetch timeout</b></summary>
+
+Live results are appended to `~/.oct/state/usage-history.jsonl` and kept for 30 days / 20,000 lines. Disable recording with `--no-history` or `OCT_USAGE_HISTORY=0`.
+
+The overall fetch deadline of `oct usage --json` (15s by default) is tunable via the `OCT_USAGE_FETCH_TIMEOUT` environment variable (e.g. `OCT_USAGE_FETCH_TIMEOUT=8s oct usage`). It is clamped to the 5–18s range, so a partial result always arrives within the menubar helper's 20s process timeout.
+
+</details>
 
 <details>
 <summary><b>🖥️ Statusbar integration — waybar / polybar / swiftbar (for script authors)</b></summary>
@@ -257,9 +247,16 @@ oct config account list                                 # show registered accoun
 oct config account remove codex work                    # unregister an account
 ```
 
+On SSH or remote hosts where a browser login callback cannot reach the machine, use `oct config --device-auth` for device-code login. Registered accounts appear as their own rows (such as `codex:work`) in the `oct usage` table and can be alert targets.
+
+<details>
+<summary><b>🔐 Codex login method and account rows</b></summary>
+
 When you add a Codex account, oct lets you pick browser login (the default, `codex login`) or device auth (`codex login --device-auth`). On SSH or remote hosts where a browser callback cannot reach the machine, run `oct config --device-auth` to skip that prompt and use `codex login --device-auth`: enter the printed code on another device. The same flag applies to Reconnect, and `oct config account add` is unchanged — its hint names the command matching the method you chose.
 
 Once registered, rows like `codex:work` or `kimi:personal` appear directly under the provider row in the `oct usage` table, and compact/statusline tokens get the alias's initial appended (`XW`, `KP`). Account rows show whenever their base row is shown, and they work as alert targets too — e.g. `oct alert config set-provider-threshold ... --provider codex:work`.
+
+</details>
 
 ## 🍎 Menubar helper (macOS)
 
@@ -285,17 +282,9 @@ oct menubar install-helper # install to ~/.local/bin/OctMenubarApp.app
 <p align="center"><sub>Menubar Settings — Providers · Display · Alerts · Automation tabs (sample data)</sub></p>
 
 <details>
-<summary><b>⚙️ Settings screen scope and fetch timeout</b></summary>
+<summary><b>⚙️ Settings window overview</b></summary>
 
-The menubar Settings window has Providers (selection and updates), Display (appearance and usage), Alerts (global rules), Automation (session refresh and launch at login), and About (app details, version, update checks, and project links) tabs. Edits persist when switching tabs and are saved with the pinned Save changes button. The Terminal command-launching Tools tab is gone; run those commands directly with the `oct` CLI. Alerts exposes only safe global settings; use `oct alert config ...` and `oct alert snooze ...` for provider-specific thresholds or snooze controls.
-
-While the initial configuration loads, a progress indicator appears in the center of the Settings window. After loading, the success message fades out after five seconds; errors remain visible.
-
-Alert threshold sliders select 5% steps from 5% through 95%, then 99%. Select "Use the same threshold for 5h, 7d, and 1m" to apply one Alert threshold to all three windows; deselect it to edit only the three window-specific sliders. The checkbox choice persists across launches, but resets if an external configuration introduces divergent window values.
-
-About shows the running menubar app version and links to the GitHub repository and sponsorship page. "Automatically check for updates" checks the same release channel as the CLI (stable or beta) every five minutes. With "Automatically install updates" off, use the update button to install an available release.
-
-The overall fetch deadline of `oct usage --json` (15s by default) is tunable via the `OCT_USAGE_FETCH_TIMEOUT` environment variable (e.g. `OCT_USAGE_FETCH_TIMEOUT=8s oct usage`). It is clamped to the 5–18s range, so a partial result always arrives within the menubar helper's 20s process timeout.
+Settings has Providers (selection and updates), Display (appearance and usage), Alerts (global rules), Automation (session refresh, launch at login, usage analytics), and About (version, update checks, project links) tabs; save edits with the pinned **Save changes** button. Alerts covers only global settings, so use `oct alert config ...` / `oct alert snooze ...` for provider-specific thresholds and snooze. See [docs/menubar-settings.md](docs/menubar-settings.md) for per-tab details.
 
 </details>
 
@@ -333,3 +322,18 @@ The built-in support matrix is regression-tested in `internal/update/manager_tes
 ## 📄 License
 
 MIT © Suho Han
+
+## 📈 Usage analytics and opt-out
+
+Release builds enable **pseudonymous usage analytics** by default: command names, execution source, version, OS, outcome, and a random installation ID. Prompts, credentials, accounts, arguments, quota data, and file paths are never sent. To opt out, run `oct config set telemetry-enabled false`, or turn off **Share usage analytics** under menubar Settings → Automation → General and press **Save**.
+
+<details>
+<summary><b>🔍 Collected fields, retention, and feedback</b></summary>
+
+Release builds enable usage analytics by default. They send command names, execution source (CLI, menubar, or noninteractive), version, OS, device family, outcome, duration, explicitly selected providers, and a random installation ID. Return visits are counted by installation, so this is **pseudonymous analytics, not complete anonymity**. Prompts, credentials, accounts, arguments and flag values, error text, quota or cost data, and file paths are not sent. Periodic menubar checks and background polling are excluded.
+
+`DO_NOT_TRACK=1` or `OCT_TELEMETRY_ENABLED=false` also disables collection temporarily. Opting out does not delete previously stored records or the local installation ID at `~/.oct/telemetry/installation-id`; deleting that file creates a new ID on the next enabled run. Analytics records are retained for 90 days. IP addresses are not stored in analytics records or used for location inference, though network operators can observe the sending IP in transit.
+
+Menubar **Settings → About → Project → Feedback** sends your text and the receipt time only when you click **Send feedback**. Submissions are not linked to installation IDs or accounts and are retained for 90 days. Feedback is separate from usage analytics opt-out; failed submissions are not retried automatically. Do not include passwords, API keys, or personal information.
+
+</details>
