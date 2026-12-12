@@ -50,8 +50,36 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.nextRefreshLabel, "02:13:44")
         XCTAssertEqual(snapshot.autoRefreshLabel, "Auto refresh: every 1m")
         XCTAssertEqual(snapshot.providers.count, 2)
-        XCTAssertEqual(snapshot.providers[0], ProviderCard(name: "codex", status: .ok, metrics: [.init(label: "7d", value: "65.0%", percent: 65.0)], message: "Usage extracted from local Codex session logs"))
+        XCTAssertEqual(snapshot.providers[0], ProviderCard(name: "codex", status: .ok, metrics: [.init(label: "5h", value: "37.0%", percent: 37.0), .init(label: "7d", value: "65.0%", percent: 65.0)], message: "Usage extracted from local Codex session logs"))
         XCTAssertEqual(snapshot.providers[1], ProviderCard(name: "opencode", status: .warn, metrics: [], message: "No data: No local OpenCode session logs found"))
+    }
+
+    func testUsageSnapshotShowsClaudeScopedWeeklyBucketAfterSevenDay() throws {
+        // Claude reports a model-scoped weekly window ("7d:Fable") next to
+        // the all-models weekly one; a 0% window is still a real reading.
+        let json = #"""
+        {
+          "summary": { "total": 1, "ok": 1, "warn": 0, "error": 0 },
+          "results": [
+            {
+              "provider": "claude-code",
+              "status": "ok",
+              "used": "1.0",
+              "unit": "percent",
+              "buckets": { "5h": "1.0", "7d": "0.0", "7d:Fable": "12.5" }
+            }
+          ]
+        }
+        """#
+
+        let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
+        let snapshot = UsageSnapshot.from(response: response, refreshDate: .now, refreshInterval: 60, titleMode: .compact)
+
+        XCTAssertEqual(
+            snapshot.providers[0].metrics,
+            [.init(label: "5h", value: "99.0%", percent: 99.0), .init(label: "7d", value: "100.0%", percent: 100.0), .init(label: "Fable", value: "87.5%", percent: 87.5)]
+        )
+        XCTAssertEqual(snapshot.statusItemTitle, "C-99%")
     }
 
     func testUsageSnapshotSurfacesOpenCodeMonthlyBucket() throws {
@@ -117,6 +145,7 @@ final class UsageSnapshotTests: XCTestCase {
               "used": "80.0",
               "unit": "percent",
               "buckets": {
+                "5h": "40.0",
                 "7d": "75.0"
               }
             },
@@ -148,7 +177,9 @@ final class UsageSnapshotTests: XCTestCase {
         // for the bug where the compact title always showed "remaining"
         // while the card body always showed the raw "used" value beneath it.
         XCTAssertEqual(snapshot.providers[0].metrics, [.init(label: "5h", value: "45.0%", percent: 45.0)])
-        XCTAssertEqual(snapshot.providers[1].metrics, [.init(label: "7d", value: "25.0%", percent: 25.0)])
+        // Codex shows both windows in the card, but its compact title keeps
+        // the weekly window (mirrors Go's compactUsageMetric).
+        XCTAssertEqual(snapshot.providers[1].metrics, [.init(label: "5h", value: "60.0%", percent: 60.0), .init(label: "7d", value: "25.0%", percent: 25.0)])
         XCTAssertEqual(
             snapshot.providers[2].metrics,
             [.init(label: "5h", value: "26.7%", percent: 26.7), .init(label: "7d", value: "68.7%", percent: 68.7), .init(label: "1m", value: "84.4%", percent: 84.4)]
